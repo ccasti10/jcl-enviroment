@@ -34,12 +34,14 @@ var __importStar = (this && this.__importStar) || (function () {
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.resolveConfigFilePath = resolveConfigFilePath;
+exports.onIgnoredConfigFiles = onIgnoredConfigFiles;
 exports.getOrCreateConfigFilePath = getOrCreateConfigFilePath;
 exports.loadJclEnvironmentsConfig = loadJclEnvironmentsConfig;
 exports.saveJclEnvironmentsConfig = saveJclEnvironmentsConfig;
 const vscode = __importStar(require("vscode"));
 const fs = __importStar(require("fs/promises"));
 const path = __importStar(require("path"));
+const configPick_1 = require("./configPick");
 async function resolveConfigFilePath() {
     const settings = vscode.workspace.getConfiguration('jclSwitcher');
     const configuredPath = settings.get('configFilePath');
@@ -54,11 +56,27 @@ async function resolveConfigFilePath() {
         }
         return path.join(firstFolder.uri.fsPath, configuredPath);
     }
-    const files = await vscode.workspace.findFiles('**/jcl-environments.json', '**/node_modules/**', 1);
-    if (files.length > 0) {
-        return files[0].fsPath;
+    // Todos, no solo el primero: VS Code no garantiza el orden y "el primero"
+    // llegó a ser una copia vieja dentro de .claude/worktrees. pickConfigFile
+    // descarta carpetas ocultas y elige siempre el mismo.
+    const files = await vscode.workspace.findFiles('**/jcl-environments.json', '**/node_modules/**');
+    const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    const pick = (0, configPick_1.pickConfigFile)(files.map(file => file.fsPath), root);
+    if (pick.chosen && pick.ignored.length > 0) {
+        const key = pick.ignored.join('|');
+        // Una vez por combinación: la config se relee seguido (al guardar, al editar).
+        if (key !== lastIgnoredReport) {
+            lastIgnoredReport = key;
+            reportIgnored?.(pick.chosen, pick.ignored);
+        }
     }
-    return undefined;
+    return pick.chosen;
+}
+let lastIgnoredReport = '';
+let reportIgnored;
+/** Para avisar en el canal de salida qué archivos de configuración se ignoraron. */
+function onIgnoredConfigFiles(listener) {
+    reportIgnored = listener;
 }
 async function getOrCreateConfigFilePath() {
     const existing = await resolveConfigFilePath();

@@ -13,3 +13,6 @@ claude.md
 # OS
 .DS_Store
 Thumbs.db
+
+# Herramientas locales
+.serena/

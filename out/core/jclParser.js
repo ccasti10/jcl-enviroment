@@ -2,11 +2,17 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.JclParser = void 0;
 const types_1 = require("./types");
-const INLINE_DATA_START_REGEX = /^\/\/([A-Z0-9]{1,8})?\s+DD\s+(\*|DATA\b)/i;
+// El nombre del DD puede venir calificado con el paso del PROC que se
+// reemplaza (//PASO1.SYSIN DD *) y llevar caracteres nacionales (@ # $).
+// El grupo 1 es siempre el DDNAME, sin el paso.
+const DD_NAME = '(?:[A-Z0-9@#$]{1,8}\\.)?([A-Z0-9@#$]{1,8})';
+const INLINE_DATA_START_REGEX = new RegExp(`^\\/\\/(?:${DD_NAME})?\\s+DD\\s+(\\*|DATA\\b)`, 'i');
 const INLINE_DATA_END_PREFIX = '/*';
 const COMMENT_PREFIX = '//*';
-const DD_STANDARD_REGEX = /^\/\/([A-Z0-9]{1,8})?\s+DD\s+/i;
-const EXEC_PGM_REGEX = /^\/\/\S*\s+EXEC\s+PGM\s*=\s*([A-Za-z0-9@#$]+)/i;
+const DD_STANDARD_REGEX = new RegExp(`^\\/\\/(?:${DD_NAME})?\\s+DD\\s+`, 'i');
+const EXEC_REGEX = /^\/\/\S*\s+EXEC\s+(.*)$/i;
+const EXEC_PGM_REGEX = /^PGM\s*=\s*([A-Za-z0-9@#$]+)/i;
+const EXEC_PROC_REGEX = /^(?:PROC\s*=\s*)?([A-Za-z0-9@#$]+)/i;
 class JclParser {
     /**
      * Parsea texto JCL completo.
@@ -23,6 +29,7 @@ class JclParser {
         const parsedLines = [];
         let isInInlineData = false;
         let currentProgram;
+        let currentProcedure;
         let currentInlineDd;
         for (let i = 0; i < lines.length; i++) {
             const rawText = lines[i];
@@ -31,11 +38,17 @@ class JclParser {
             const inlineStartMatch = isInInlineData
                 ? null
                 : INLINE_DATA_START_REGEX.exec(rawText);
-            if (!isInInlineData) {
-                const execMatch = EXEC_PGM_REGEX.exec(rawText);
-                if (execMatch) {
-                    currentProgram = execMatch[1].toUpperCase();
-                }
+            // Cada EXEC define de nuevo el step: si llama a un PROC no hereda
+            // el PGM= del step anterior.
+            const execMatch = isInInlineData || rawText.startsWith(COMMENT_PREFIX)
+                ? null
+                : EXEC_REGEX.exec(rawText);
+            if (execMatch) {
+                const operands = execMatch[1];
+                const programMatch = EXEC_PGM_REGEX.exec(operands);
+                const procedureMatch = programMatch ? null : EXEC_PROC_REGEX.exec(operands);
+                currentProgram = programMatch?.[1].toUpperCase();
+                currentProcedure = procedureMatch?.[1].toUpperCase();
             }
             // Si estamos dentro de un bloque DD *, mandan los datos en línea.
             if (isInInlineData) {
@@ -80,6 +93,7 @@ class JclParser {
                 type,
                 isMutable,
                 execProgram: currentProgram,
+                execProcedure: currentProcedure,
                 inlineDataDd: currentInlineDd
             });
         }

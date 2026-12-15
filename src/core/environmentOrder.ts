@@ -1,0 +1,51 @@
+/**
+ * Orden y "rol" de los ambientes según su nombre. Los ambientes no son una
+ * lista fija (salen de la configuración), así que se reconocen por palabras
+ * habituales: DES/DEV, TEST/QA/CERT, PRE, PROD. Lo que no se reconoce queda
+ * entre test y preproducción, en el orden en que llegó.
+ *
+ * La misma regla está copiada en media/panelCommon.js para los paneles (que no
+ * pasan por tsc); src/test/environmentOrder.test.ts verifica que coincidan.
+ */
+
+export type EnvironmentRole = 'dev' | 'test' | 'pre' | 'prod' | 'other';
+
+const RANK: Record<EnvironmentRole, number> = { dev: 0, test: 1, other: 2, pre: 3, prod: 4 };
+
+function normalize(value: string): string {
+    return String(value ?? '')
+        .normalize('NFD')
+        .replace(/[̀-ͯ]/g, '')
+        .trim()
+        .toUpperCase();
+}
+
+export function environmentRole(name: string): EnvironmentRole {
+    const key = normalize(name);
+
+    if (/^PRE|PREPROD|STAGING|STG/.test(key)) {
+        return 'pre';
+    }
+
+    if (/PROD|PRD|PRODUCC/.test(key)) {
+        return 'prod';
+    }
+
+    if (/^DES|^DEV|DESARR|DESA/.test(key)) {
+        return 'dev';
+    }
+
+    if (/TEST|TST|QA|CERT|UAT|INT|CALIDAD|PRUEBA/.test(key)) {
+        return 'test';
+    }
+
+    return 'other';
+}
+
+/** Desarrollo → Test → (otros) → Preproducción → Producción; estable dentro de cada rol. */
+export function orderEnvironments(environments: string[]): string[] {
+    return environments
+        .map((name, index) => ({ name, index, rank: RANK[environmentRole(name)] }))
+        .sort((a, b) => a.rank - b.rank || a.index - b.index)
+        .map(entry => entry.name);
+}

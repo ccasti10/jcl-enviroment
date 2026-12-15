@@ -42,9 +42,11 @@ const replacementEngine_1 = require("./core/replacementEngine");
 const configLoader_1 = require("./core/configLoader");
 const backupService_1 = require("./core/backupService");
 const configWebView_1 = require("./webview/configWebView");
+const unknownPrefixes_1 = require("./unknownPrefixes");
 let statusBarItem;
 let outputChannel;
 let backupService;
+let unknownPrefixes;
 let config;
 let detector;
 const manualOverrides = new Map();
@@ -55,6 +57,11 @@ let debounceTimer;
 async function activate(context) {
     outputChannel = vscode.window.createOutputChannel('JCL Switcher');
     backupService = new backupService_1.BackupService();
+    (0, configLoader_1.onIgnoredConfigFiles)((chosen, ignored) => {
+        outputChannel.appendLine(`Configuración en uso: ${chosen}`);
+        outputChannel.appendLine(`Se ignoraron otros jcl-environments.json (carpetas ocultas o más profundas): ${ignored.join(', ')}. ` +
+            'Para fijar uno, usa el ajuste jclSwitcher.configFilePath.');
+    });
     statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
     statusBarItem.command = 'jclSwitcher.switchEnvironment';
     context.subscriptions.push(outputChannel);
@@ -91,7 +98,24 @@ async function activate(context) {
     configWatcher.onDidDelete(() => void refreshConfig());
     context.subscriptions.push(configWatcher);
     await refreshConfig();
+    unknownPrefixes = new unknownPrefixes_1.UnknownPrefixFeature({
+        getConfig: () => config,
+        getCurrentEnvironment,
+        refreshConfig,
+        isJclFile,
+        log: message => outputChannel.appendLine(message)
+    });
+    unknownPrefixes.register(context);
     updateStatusBar();
+}
+/** Ambiente actual del documento: el marcado a mano o el detectado sin ambigüedad. */
+function getCurrentEnvironment(document) {
+    const manual = manualOverrides.get(document.uri.toString());
+    if (manual) {
+        return manual;
+    }
+    const detection = detector?.detectText(document.getText());
+    return detection && !detection.isAmbiguous ? detection.detectedEnvironment : undefined;
 }
 function deactivate() {
     if (debounceTimer) {
@@ -111,6 +135,9 @@ async function refreshConfig() {
     else {
         outputChannel.appendLine('Configuración JCL cargada correctamente.');
     }
+    // Antes de volver: quien llama (agregar prefijo) cuenta los subrayados al terminar.
+    unknownPrefixes?.updateAll();
+    (0, configWebView_1.notifyConfigChanged)(config);
     updateStatusBar();
 }
 // =========================================================================
@@ -299,10 +326,45 @@ async function restoreOriginal() {
     vscode.window.showInformationMessage('JCL restaurado a su estado original. Se utilizó el backup temporal.');
     updateStatusBar();
 }
+/**
+ * Config para el panel. Si el archivo existe pero no se puede leer, falla en
+ * vez de devolver una config vacía: el panel la mostraría vacía y al guardar
+ * borraría todas las reglas.
+ */
+async function loadConfigForPanel() {
+    const loaded = await (0, configLoader_1.loadJclEnvironmentsConfig)();
+    if (loaded) {
+        return loaded;
+    }
+    const filePath = await (0, configLoader_1.resolveConfigFilePath)();
+    if (filePath) {
+        try {
+            await fs.access(filePath);
+        }
+        catch {
+            return {};
+        }
+        throw new Error('jcl-environments.json tiene un error y no se puede leer. Corrígelo antes de usar el panel, para no perder las reglas que tiene.');
+    }
+    return {};
+}
 async function configVisual(extensionUri) {
     try {
-        const currentConfig = config ?? (await (0, configLoader_1.loadJclEnvironmentsConfig)()) ?? {};
-        (0, configWebView_1.openConfigWebView)(extensionUri, currentConfig, async (newConfig) => {
+        await loadConfigForPanel();
+    }
+    catch (error) {
+        const abrir = 'Abrir el JSON';
+        const eleccion = await vscode.window.showErrorMessage(`JCL Switcher: ${error instanceof Error ? error.message : String(error)}`, abrir);
+        if (eleccion === abrir) {
+            await configJson();
+        }
+        return;
+    }
+    try {
+        (0, configWebView_1.openConfigWebView)(extensionUri, 
+        // Se lee al abrir y en cada "Recargar", no una sola vez: si la
+        // config cambió mientras el panel estaba abierto, Recargar la trae.
+        loadConfigForPanel, async (newConfig) => {
             const savedPath = await (0, configLoader_1.saveJclEnvironmentsConfig)(newConfig);
             await refreshConfig();
             return savedPath;
@@ -411,16 +473,19 @@ function logUnusedRules(unusedRules) {
     outputChannel.appendLine(`Reglas configuradas que no calzaron con nada en este JCL: ${unusedRules.join(', ')}.`);
 }
 /**
- * Avisa de los prefijos sin configurar y ofrece abrir el panel para agregarlos.
+ * Avisa de los prefijos sin configurar y ofrece "Analizar JCL", que los marca
+ * en el editor y los junta en un panel. Sin pedirlo, el JCL no se marca.
  */
-async function reportUnknownPrefixes(message, unknownPrefixes) {
-    if (unknownPrefixes.length === 0) {
+async function reportUnknownPrefixes(message, prefixes) {
+    if (prefixes.length === 0) {
         return;
     }
-    const agregar = 'Agregar prefijo';
-    const eleccion = await vscode.window.showWarningMessage(message, agregar);
-    if (eleccion === agregar) {
-        await vscode.commands.executeCommand('jclSwitcher.configVisual');
+    // Sin marcas en el editor hasta que el usuario lo pida: "Analizar JCL" las
+    // muestra y junta lo pendiente para cargarlo de una vez.
+    const analizar = 'Analizar JCL';
+    const eleccion = await vscode.window.showWarningMessage(`${message} "Analizar JCL" los marca en el JCL y los junta para cargarlos de una vez.`, analizar);
+    if (eleccion === analizar) {
+        await vscode.commands.executeCommand('jclSwitcher.analyze');
     }
 }
 function getDefaultConfig() {

@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.EnvironmentDetector = void 0;
 const types_1 = require("./types");
 const jclParser_1 = require("./jclParser");
+const environmentOrder_1 = require("./environmentOrder");
 const DSN_REGEX = /(?<![A-Za-z0-9_&])(DSN\s*=\s*)([A-Za-z0-9@#$\.\-]+)/gi;
 const ANONYMOUS_DD_REGEX = /^\/\/\s+DD\b/i;
 class EnvironmentDetector {
@@ -25,7 +26,8 @@ class EnvironmentDetector {
      * Returns all environments found in the configuration.
      */
     getKnownEnvironments() {
-        return Array.from(this.envOriginal.values()).sort();
+        // Por ciclo de vida (Desarrollo → Test → Producción), no alfabético.
+        return (0, environmentOrder_1.orderEnvironments)(Array.from(this.envOriginal.values()).sort());
     }
     /**
      * Detects the current environment for a JCL text.

@@ -32,3 +32,9 @@ ejemplos/**
 # OS
 .DS_Store
 **/.DS_Store
+# Paquetes generados
+*.vsix
+
+# Archivos de herramientas locales, no van en el paquete
+AGENTS.md
+.serena/**

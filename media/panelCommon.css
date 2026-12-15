@@ -1,0 +1,83 @@
+/*
+ * Estilos que comparten los dos paneles: el color de cada ambiente y las
+ * marcas de diferencia. Se carga antes de la hoja de cada panel.
+ */
+
+/*
+ * Cada ambiente tiene su color, siempre el mismo en los dos paneles. Sale de la
+ * paleta de graficos del tema, asi que se ajusta solo al tema claro u oscuro.
+ * Produccion en rojo: escribir en esa columna se tiene que notar.
+ */
+.env-dev   { --env-color: var(--vscode-charts-blue, #3794ff); }
+.env-test  { --env-color: var(--vscode-charts-yellow, #cca700); }
+.env-other { --env-color: var(--vscode-charts-purple, #b180d7); }
+.env-pre   { --env-color: var(--vscode-charts-orange, #d18616); }
+.env-prod  { --env-color: var(--vscode-charts-red, #f14c4c); }
+
+.dot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin-right: 6px;
+    border-radius: 50%;
+    vertical-align: 1px;
+    background: var(--env-color, var(--vscode-descriptionForeground));
+}
+
+/* Cabecera de columna de un ambiente: una raya de su color arriba. */
+th.c-env,
+.list-head .h-env {
+    box-shadow: inset 0 2px 0 var(--env-color, transparent);
+}
+
+/*
+ * Marcas de diferencia. Detras de cada campo hay un "espejo": el mismo texto,
+ * invisible, con <mark> en lo que cambia. Campo y espejo tienen exactamente la
+ * misma caja y la misma letra de ancho fijo, asi que la marca cae justo debajo
+ * de cada caracter. El campo va encima con fondo transparente.
+ */
+.diffbox {
+    position: relative;
+    margin-left: -5px;
+}
+
+.diffbox .mirror,
+.diffbox > :is(input, textarea) {
+    margin: 0;
+    padding: 2px 5px;
+    border: 1px solid transparent;
+    font-family: var(--vscode-editor-font-family), ui-monospace, Menlo, Consolas, monospace;
+    font-size: 12.5px;
+    line-height: 1.6;
+    letter-spacing: 0;
+    white-space: pre;
+}
+
+.diffbox .mirror {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    color: transparent;
+    pointer-events: none;
+}
+
+.diffbox > :is(input, textarea) {
+    position: relative;
+    display: block;
+    width: 100%;
+    background: transparent !important;
+}
+
+.diffbox mark {
+    color: transparent;
+    border-radius: 2px 2px 0 0;
+    background: color-mix(in srgb, var(--env-color, var(--vscode-focusBorder)) 26%, transparent);
+    box-shadow: inset 0 -2px 0 var(--env-color, var(--vscode-focusBorder));
+}
+
+/* En alto contraste no hay fondos tenues: solo la raya. */
+@media (forced-colors: active) {
+    .diffbox mark {
+        background: none;
+    }
+}

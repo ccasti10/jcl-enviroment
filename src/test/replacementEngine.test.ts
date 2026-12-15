@@ -290,4 +290,232 @@ describe('ReplacementEngine', () => {
 
         assert.ok(result.text.includes('DELETE PROD.NO.TOUCH'));
     });
+
+    describe('prefijos desconocidos (ubicacion y prefijos ignorados)', () => {
+        const ubicar = (lineas: string[], extra: Partial<JclEnvironmentsConfig> = {}) =>
+            new ReplacementEngine({ ...config, ...extra })
+                .findUnknownPrefixes(lineas.join('\n'))
+                .map(o => `${o.prefix}@${o.line}:${o.start}-${o.end}`);
+
+        it('debe ubicar cada prefijo desconocido con su linea y columnas', () => {
+            const ubicados = ubicar([
+                '//DD1      DD  DSN=PXPL.BATCH.LOADLIB,DISP=SHR',
+                '//DD2      DD  DSN=PROD.CONOCIDO,DISP=SHR',
+                '//DEL      EXEC PGM=IDCAMS',
+                '//SYSIN    DD *',
+                "  DELETE 'PXPL.A.B' PURGE",
+                '/*'
+            ]);
+
+            assert.deepStrictEqual(ubicados, ['PXPL@0:19-23', 'PXPL@4:10-14']);
+        });
+
+        it('debe ubicar prefijos dentro de LIB(...) de SYSTSIN y de NAME(...) de IDCAMS', () => {
+            const ubicados = ubicar([
+                '//P1       EXEC PGM=IKJEFT01',
+                '//SYSTSIN  DD *',
+                "  RUN PROGRAM(X) LIB('PXPL.BATCH.LOADLIB')",
+                '/*',
+                '//P2       EXEC PGM=IDCAMS',
+                '//SYSIN    DD *',
+                '  DEFINE CLUSTER (NAME(PAAA.VSAM.KSDS))',
+                '/*'
+            ]);
+
+            assert.deepStrictEqual(ubicados, ['PXPL@2:22-26', 'PAAA@6:23-27']);
+        });
+
+        it('no debe marcar comentarios ni la data de otros programas', () => {
+            const ubicados = ubicar([
+                '//* DSN=PXPL.EN.COMENTARIO',
+                '//S1       EXEC PGM=SORT',
+                '//SYSIN    DD *',
+                '  DSN=PXPL.EN.DATA',
+                '/*'
+            ]);
+
+            assert.deepStrictEqual(ubicados, []);
+        });
+
+        it('no debe marcar los prefijos ignorados, ni en la ubicacion ni al cambiar de ambiente', () => {
+            const lineas = [
+                '//JOBLIB   DD  DSN=DB2.SDSNLOAD,DISP=SHR',
+                '//DD1      DD  DSN=PXPL.BATCH.LOADLIB,DISP=SHR'
+            ];
+            const extra = { ignoredPrefixes: ['db2 '] };
+
+            assert.deepStrictEqual(ubicar(lineas, extra), ['PXPL@1:19-23']);
+
+            const resultado = new ReplacementEngine({ ...config, ...extra })
+                .applyEnvironmentToText(lineas.join('\n'), 'DESARROLLO');
+
+            assert.deepStrictEqual(resultado.unknownPrefixes, ['PXPL']);
+        });
+
+        it('no debe cambiar el texto al ubicar prefijos', () => {
+            // La ubicacion usa el mismo recorrido que el cambio de ambiente, sin
+            // reemplazar nada: si reemplazara, las columnas quedarian corridas.
+            const ubicados = ubicar([
+                '//DD1 DD DSN=PROD.LARGO.NOMBRE,DISP=SHR  DSN=PXPL.A'
+            ]);
+
+            assert.deepStrictEqual(ubicados, ['PXPL@0:45-49']);
+        });
+    });
+
+    describe('pasos de borrado (DELETE)', () => {
+        const convertir = (lineas: string[]): string =>
+            new ReplacementEngine(config).applyEnvironmentToText(lineas.join('\n'), 'DESARROLLO').text;
+
+        it('debe convertir el dataset entre comillas', () => {
+            const texto = convertir([
+                '//DEL      EXEC PGM=IDCAMS',
+                '//SYSIN    DD *',
+                "  DELETE 'PROD.A.B' PURGE",
+                '/*'
+            ]);
+
+            assert.ok(texto.includes("DELETE 'DESA.A.B' PURGE"), texto);
+        });
+
+        it('debe convertir el dataset escrito en la linea siguiente al DELETE', () => {
+            const texto = convertir([
+                '//DEL      EXEC PGM=IDCAMS',
+                '//SYSIN    DD *',
+                '  DELETE -',
+                '         PROD.A.B -',
+                '         PURGE',
+                '/*'
+            ]);
+
+            assert.ok(texto.includes('         DESA.A.B -'), texto);
+        });
+
+        it('debe convertir todos los datasets de una lista entre parentesis', () => {
+            const texto = convertir([
+                '//DEL      EXEC PGM=IDCAMS',
+                '//SYSIN    DD *',
+                "  DELETE (PROD.A.B -",
+                "          'PROD.C.D') PURGE",
+                '/*'
+            ]);
+
+            assert.ok(texto.includes('DELETE (DESA.A.B -'), texto);
+            assert.ok(texto.includes("'DESA.C.D') PURGE"), texto);
+        });
+
+        it('debe aceptar DEL abreviado y el DELETE despues de THEN', () => {
+            const texto = convertir([
+                '//DEL      EXEC PGM=IDCAMS',
+                '//SYSIN    DD *',
+                '  DEL PROD.A.B',
+                '  IF LASTCC = 0 THEN DELETE PROD.C.D',
+                '/*'
+            ]);
+
+            assert.ok(texto.includes('DEL DESA.A.B'), texto);
+            assert.ok(texto.includes('THEN DELETE DESA.C.D'), texto);
+        });
+
+        it('no debe confundir las opciones del DELETE con datasets', () => {
+            const texto = convertir([
+                '//DEL      EXEC PGM=IDCAMS',
+                '//SYSIN    DD *',
+                '  DELETE PROD.A.B(MIEMBRO) PURGE NONVSAM',
+                '  SET MAXCC = 0',
+                '/*'
+            ]);
+
+            assert.ok(texto.includes('DELETE DESA.A.B(MIEMBRO) PURGE NONVSAM'), texto);
+            assert.ok(texto.includes('SET MAXCC = 0'), texto);
+        });
+
+        it('debe convertir el NEWNAME de un ALTER', () => {
+            const texto = convertir([
+                '//ALT      EXEC PGM=IDCAMS',
+                '//SYSIN    DD *',
+                "  ALTER PROD.A.B NEWNAME('PROD.A.C')",
+                '/*'
+            ]);
+
+            assert.ok(texto.includes("ALTER DESA.A.B NEWNAME('DESA.A.C')"), texto);
+        });
+
+        it('debe convertir el DELETE de un PROC que corre IDCAMS', () => {
+            const texto = convertir([
+                '//DEL      EXEC BORRAR',
+                '//SYSIN    DD *',
+                '  DELETE PROD.A.B PURGE',
+                '  SET MAXCC = 0',
+                '/*'
+            ]);
+
+            assert.ok(texto.includes('DELETE DESA.A.B PURGE'), texto);
+        });
+
+        it('debe convertir el DELETE de un SYSIN reemplazado como PASO.SYSIN', () => {
+            const texto = convertir([
+                '//DEL      EXEC BORRAR',
+                '//PASO1.SYSIN DD *',
+                '  DELETE PROD.A.B',
+                '/*'
+            ]);
+
+            assert.ok(texto.includes('DELETE DESA.A.B'), texto);
+        });
+
+        it('no debe tocar el SYSIN de un PROC cuando no son comandos IDCAMS', () => {
+            const texto = convertir([
+                '//ORD      EXEC ORDENAR',
+                '//SYSIN    DD *',
+                '  SORT FIELDS=COPY',
+                '  DELETE PROD.A.B',
+                '/*'
+            ]);
+
+            assert.ok(texto.includes('DELETE PROD.A.B'), texto);
+        });
+
+        it('no debe heredar IDCAMS del paso anterior cuando el paso siguiente llama a un PROC', () => {
+            const texto = convertir([
+                '//PASO1    EXEC PGM=IDCAMS',
+                '//SYSIN    DD *',
+                '  DELETE PROD.A.B',
+                '/*',
+                '//PASO2    EXEC MIPROC',
+                '//SYSIN    DD *',
+                '  DATOS DELETE PROD.C.D',
+                '/*'
+            ]);
+
+            assert.ok(texto.includes('DELETE DESA.A.B'), texto);
+            assert.ok(texto.includes('DATOS DELETE PROD.C.D'), texto);
+        });
+
+        it('debe convertir el DELETE de TSO dentro de SYSTSIN', () => {
+            const texto = convertir([
+                '//DEL      EXEC PGM=IKJEFT01',
+                '//SYSTSIN  DD *',
+                "  DELETE 'PROD.A.B'",
+                "  DELETE ('PROD.C.D' 'PROD.E.F')",
+                '/*'
+            ]);
+
+            assert.ok(texto.includes("DELETE 'DESA.A.B'"), texto);
+            assert.ok(texto.includes("DELETE ('DESA.C.D' 'DESA.E.F')"), texto);
+        });
+
+        it('no debe tomar como dataset lo que esta dentro de un comentario', () => {
+            const texto = convertir([
+                '//DEL      EXEC PGM=IDCAMS',
+                '//SYSIN    DD *',
+                '  /* DELETE PROD.NO.TOCAR */',
+                '  DELETE PROD.A.B /* BORRA PROD.TAMPOCO */',
+                '/*'
+            ]);
+
+            assert.ok(texto.includes('/* DELETE PROD.NO.TOCAR */'), texto);
+            assert.ok(texto.includes('DELETE DESA.A.B /* BORRA PROD.TAMPOCO */'), texto);
+        });
+    });
 });

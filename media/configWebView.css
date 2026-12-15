@@ -1,15 +1,24 @@
-/* Panel de configuracion de JCL Switcher.
-   Todo el color sale de variables --vscode-* para respetar el tema del usuario
-   (claro / oscuro / alto contraste). No hardcodear colores ni fuentes aqui. */
+/*
+ * Panel de configuracion de JCL Switcher.
+ *
+ * Estilo del editor de Configuracion de VS Code: menu lateral con las
+ * secciones (cuantas reglas y cuantas con error), y a la derecha una tabla con
+ * una columna por ambiente. Cada ambiente tiene su color y en cada valor se
+ * marca lo que lo distingue de los demas (ver panelCommon.css).
+ *
+ * Todo el color sale de variables --vscode-* (tema claro, oscuro o alto
+ * contraste). El CSP del panel no deja cargar fuentes ni nada externo.
+ */
 
 :root {
-    --sp-1: 4px;
-    --sp-2: 8px;
-    --sp-3: 12px;
-    --sp-4: 16px;
-    --sp-5: 24px;
-    --radius: 4px;
-    --control-h: 28px;
+    --mono: var(--vscode-editor-font-family), ui-monospace, Menlo, Consolas, monospace;
+    --hairline: var(--vscode-editorGroup-border, var(--vscode-panel-border));
+    --muted: var(--vscode-descriptionForeground);
+    --accent: var(--vscode-focusBorder);
+    --error: var(--vscode-errorForeground);
+    --name-col: minmax(120px, 0.8fr);
+    --remove-col: 70px;
+    --nav-width: 190px;
 }
 
 * {
@@ -17,60 +26,161 @@
 }
 
 body {
+    margin: 0;
     font-family: var(--vscode-font-family);
     font-size: var(--vscode-font-size);
+    line-height: 1.45;
     color: var(--vscode-foreground);
     background: var(--vscode-editor-background);
-    margin: 0;
-    padding: var(--sp-4);
-    line-height: 1.5;
 }
 
-/* ---------------------------------------------------------------- toolbar */
+code {
+    font-family: var(--mono);
+    color: var(--vscode-textPreformat-foreground);
+}
+
+.crumb {
+    font-size: 10.5px;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+/* ------------------------------------------------------------- estructura */
+
+.shell {
+    display: grid;
+    grid-template-columns: var(--nav-width) minmax(0, 1fr);
+    min-height: 100vh;
+}
+
+.sidenav {
+    position: sticky;
+    top: 0;
+    align-self: start;
+    height: 100vh;
+    padding: 16px 0;
+    overflow-y: auto;
+    border-right: 1px solid var(--hairline);
+    background: var(--vscode-sideBar-background, var(--vscode-editor-background));
+}
+
+.sidenav > .crumb {
+    padding: 0 16px 10px;
+}
+
+.main {
+    min-width: 0;
+    padding: 0 24px 48px;
+}
+
+/* ----------------------------------------------------------- menu lateral */
+
+.tabs {
+    display: flex;
+    flex-direction: column;
+}
+
+.tab {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    padding: 5px 16px;
+    border: none;
+    border-radius: 0;
+    background: none;
+    color: var(--vscode-sideBar-foreground, var(--vscode-foreground));
+    font: inherit;
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.tab:hover {
+    background: var(--vscode-list-hoverBackground);
+}
+
+/* Activa como la seleccion de las listas de VS Code: fondo y raya de foco. */
+.tab[aria-selected="true"] {
+    background: var(--vscode-list-inactiveSelectionBackground, var(--vscode-list-hoverBackground));
+    color: var(--vscode-list-inactiveSelectionForeground, var(--vscode-foreground));
+    box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.tab-count {
+    flex-shrink: 0;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--muted);
+}
+
+.tab-count.has-error {
+    color: var(--error);
+}
+
+.legend {
+    margin: 20px 16px 0;
+    padding-top: 12px;
+    border-top: 1px solid var(--hairline);
+    font-size: 11px;
+    line-height: 2;
+    color: var(--muted);
+}
+
+.legend:empty {
+    display: none;
+}
+
+/* --------------------------------------------------------------- cabecera */
 
 .toolbar {
     position: sticky;
     top: 0;
     z-index: 10;
     display: flex;
-    gap: var(--sp-2);
+    flex-wrap: wrap;
     align-items: center;
-    padding: var(--sp-3) 0;
-    margin-bottom: var(--sp-2);
+    gap: 6px 16px;
+    margin: 0 -24px 16px;
+    padding: 16px 24px 12px;
+    border-bottom: 1px solid var(--hairline);
     background: var(--vscode-editor-background);
-    border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.title {
+    flex: 1;
+    min-width: 0;
+}
+
+h1 {
+    margin: 1px 0 0;
+    font-size: 1.35em;
+    font-weight: 600;
 }
 
 #status {
-    margin-left: auto;
-    color: var(--vscode-descriptionForeground);
-    font-size: 0.9em;
+    font-size: 12px;
+    color: var(--muted);
 }
 
 #status.error {
-    color: var(--vscode-errorForeground);
+    color: var(--error);
 }
 
 /* ---------------------------------------------------------------- botones */
 
 button {
-    min-height: var(--control-h);
-    padding: 0 var(--sp-3);
-    border: 1px solid transparent;
-    border-radius: var(--radius);
-    font-family: inherit;
-    font-size: inherit;
+    font: inherit;
     cursor: pointer;
-    background: var(--vscode-button-secondaryBackground, transparent);
-    color: var(--vscode-button-secondaryForeground, var(--vscode-foreground));
-    transition: background-color 160ms ease, border-color 160ms ease;
-}
-
-button:hover {
-    background: var(--vscode-button-secondaryHoverBackground, var(--vscode-toolbar-hoverBackground));
 }
 
 button.primary {
+    min-height: 26px;
+    padding: 0 16px;
+    border: 1px solid var(--vscode-button-border, transparent);
+    border-radius: 2px;
     background: var(--vscode-button-background);
     color: var(--vscode-button-foreground);
 }
@@ -79,61 +189,62 @@ button.primary:hover {
     background: var(--vscode-button-hoverBackground);
 }
 
-/* Foco visible en TODO lo interactivo. Sin esto la navegacion por teclado
-   es practicamente invisible. */
+/* Acciones secundarias con aspecto de enlace. */
+button.link,
+button.add {
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--vscode-textLink-foreground);
+    font-size: 12.5px;
+}
+
+button.link:hover,
+button.add:hover {
+    color: var(--vscode-textLink-activeForeground, var(--vscode-textLink-foreground));
+    text-decoration: underline;
+}
+
+button.add {
+    margin-top: 10px;
+}
+
 :is(button, input, textarea, [tabindex]):focus-visible {
-    outline: 2px solid var(--vscode-focusBorder);
+    outline: 1px solid var(--accent);
     outline-offset: 1px;
 }
 
-/* Boton destructivo: texto de error sobre el fondo del panel garantiza
-   contraste en cualquier tema. Usar errorForeground como *fondo* no lo hace. */
+.tab:focus-visible {
+    outline-offset: -1px;
+}
+
+/* Eliminar: discreto hasta que se lo busca; el segundo clic confirma. */
 button.remove {
-    color: var(--vscode-errorForeground);
-    border-color: var(--vscode-panel-border);
-    background: transparent;
+    padding: 2px 6px;
+    border: 1px solid transparent;
+    border-radius: 2px;
+    background: none;
+    color: var(--muted);
+    font-size: 12px;
+    opacity: 0.6;
+}
+
+.card:hover button.remove,
+button.remove:focus-visible {
+    opacity: 1;
 }
 
 button.remove:hover {
-    border-color: var(--vscode-errorForeground);
-    background: var(--vscode-inputValidation-errorBackground, transparent);
+    color: var(--error);
 }
 
 button.remove[data-confirming="true"] {
-    color: var(--vscode-button-foreground);
-    background: var(--vscode-errorForeground);
-    border-color: var(--vscode-errorForeground);
+    opacity: 1;
+    color: var(--error);
+    border-color: var(--error);
 }
 
-/* ------------------------------------------------------------------- tabs */
-
-.tabs {
-    display: flex;
-    gap: var(--sp-1);
-    flex-wrap: wrap;
-    margin-bottom: var(--sp-4);
-    border-bottom: 1px solid var(--vscode-panel-border);
-}
-
-.tab {
-    border-radius: 0;
-    border: none;
-    border-bottom: 2px solid transparent;
-    background: transparent;
-    color: var(--vscode-panelTitle-inactiveForeground, var(--vscode-descriptionForeground));
-}
-
-.tab:hover {
-    background: var(--vscode-toolbar-hoverBackground);
-    color: var(--vscode-foreground);
-}
-
-/* Estado activo por borde solido + color, no por opacidad: la opacidad
-   degrada el contraste del texto y es una senal demasiado debil. */
-.tab[aria-selected="true"] {
-    color: var(--vscode-panelTitle-activeForeground, var(--vscode-foreground));
-    border-bottom-color: var(--vscode-panelTitle-activeBorder, var(--vscode-focusBorder));
-}
+/* -------------------------------------------------------------- secciones */
 
 .tab-content {
     display: none;
@@ -148,135 +259,541 @@ button.remove[data-confirming="true"] {
 }
 
 .section-intro {
-    margin: 0 0 var(--sp-4);
-    max-width: 70ch;
-    color: var(--vscode-descriptionForeground);
+    max-width: 78ch;
+    margin: 0 0 14px;
+    font-size: 12.5px;
+    color: var(--muted);
 }
 
-/* ---------------------------------------------------------------- buscador */
-
 /*
- * Las tarjetas filtradas se esconden, no se sacan del DOM: el guardado las lee
+ * Las reglas filtradas se esconden, no se sacan del DOM: el guardado las lee
  * desde el HTML. Ver applyFilter() en configWebView.js.
  */
 .hidden {
-    display: none;
+    display: none !important;
 }
+
+/* --------------------------------------------------------------- buscador */
 
 .list-toolbar {
     display: flex;
-    align-items: flex-end;
     flex-wrap: wrap;
-    gap: var(--sp-3);
-    margin-bottom: var(--sp-3);
+    align-items: flex-end;
+    gap: 6px 14px;
+    margin-bottom: 10px;
 }
 
 .list-toolbar .field {
-    flex: 1 1 220px;
-    max-width: 320px;
-    margin: 0;
+    flex: 0 1 300px;
 }
 
 .list-count {
-    padding-bottom: 6px;
-    white-space: nowrap;
-    color: var(--vscode-descriptionForeground);
+    padding-bottom: 3px;
+    font-size: 12px;
+    color: var(--muted);
 }
 
-/* ---------------------------------------------------------------- tarjetas */
+/* ---------------------------------------------------------------- tablas */
+
+/*
+ * Cabecera y filas comparten la grilla: nombre, un ambiente por columna
+ * (--envs lo pone el script) y Eliminar.
+ */
+.list-head,
+.card.layout-columns {
+    display: grid;
+    grid-template-columns: var(--name-col) repeat(var(--envs, 3), minmax(var(--env-min, 110px), 1fr)) var(--remove-col);
+    column-gap: 16px;
+    align-items: start;
+}
+
+/*
+ * Datasets completos y librerias llevan nombres de hasta 44 caracteres: sus
+ * columnas no se achican de ese ancho y, si no entran, la seccion se desplaza
+ * de costado (cabecera y filas juntas, para que no se desalineen).
+ */
+.list-head.wide,
+.rule-list.wide {
+    --env-min: 340px;
+    --name-col: minmax(150px, 0.7fr);
+}
+
+.tab-content.active {
+    overflow-x: auto;
+}
+
+.list-head:empty {
+    display: none;
+}
+
+.list-head {
+    padding: 0 0 0 10px;
+    border-bottom: 1px solid var(--hairline);
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--muted);
+    white-space: nowrap;
+}
+
+.list-head > span {
+    padding: 7px 0 5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
 
 .card {
-    border: 1px solid var(--vscode-panel-border);
-    border-radius: var(--radius);
-    padding: var(--sp-3);
-    margin-bottom: var(--sp-3);
-    background: var(--vscode-editorWidget-background, transparent);
+    position: relative;
+    padding: 7px 0 7px 10px;
+    border-bottom: 1px solid var(--hairline);
 }
 
-.card-header {
-    display: flex;
-    gap: var(--sp-2);
-    align-items: flex-end;
-    margin-bottom: var(--sp-3);
+.card:hover {
+    background: var(--vscode-list-hoverBackground);
 }
 
-.card-header .field {
-    flex: 1;
+/* Fila con foco: barra fina a la izquierda, como la seleccion de VS Code. */
+.card:focus-within {
+    box-shadow: inset 2px 0 0 var(--accent);
 }
 
-.env-grid {
+/* Fila con un error: la barra en rojo. */
+.card:has([aria-invalid="true"]) {
+    box-shadow: inset 2px 0 0 var(--error);
+}
+
+.cell {
+    min-width: 0;
+}
+
+.c-remove {
+    text-align: right;
+}
+
+/* En la vista de columnas los nombres se leen en la cabecera. */
+.layout-columns :is(.env-label, .name-label) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
+
+/* Bloques: un ambiente debajo del otro, porque las lineas de JCL son largas. */
+.card.layout-stacked {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-    gap: var(--sp-3);
+    grid-template-columns: minmax(160px, 320px) 1fr auto;
+    gap: 8px 16px;
 }
 
-/* ----------------------------------------------------------------- campos */
+.layout-stacked .c-name {
+    grid-column: 1;
+}
+
+.layout-stacked .c-remove {
+    grid-column: 3;
+    grid-row: 1;
+}
+
+.layout-stacked .c-env {
+    grid-column: 1 / -1;
+}
+
+.layout-stacked :is(.env-label, .name-label) {
+    display: block;
+    margin-bottom: 2px;
+    font-size: 11px;
+    color: var(--muted);
+}
+
+/* ------------------------------------------------------- campos en linea */
+
+/* Nombre de la regla (sin espejo de diferencias). */
+.card .c-name input[type="text"] {
+    width: 100%;
+    margin: 0 0 0 -5px;
+    padding: 2px 5px;
+    border: 1px solid transparent;
+    border-bottom-color: var(--hairline);
+    border-radius: 2px;
+    background: transparent;
+    color: var(--vscode-foreground);
+    font-family: var(--mono);
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 1.6;
+}
+
+/*
+ * Valores por ambiente: la caja y la letra las fija panelCommon.css (.diffbox),
+ * identicas para el campo y su espejo. Aca solo va lo que no corre el texto.
+ */
+.card .diffbox > :is(input, textarea) {
+    border-bottom-color: var(--hairline);
+    border-radius: 2px;
+    color: var(--vscode-foreground);
+}
+
+/* Las listas crecen hasta mostrar todas sus lineas, sin manija para estirar. */
+.card .diffbox > textarea {
+    field-sizing: content;
+    resize: none;
+    overflow-x: auto;
+    overflow-y: hidden;
+}
+
+.card :is(.c-name input[type="text"], .diffbox > input, .diffbox > textarea):hover {
+    border-color: var(--vscode-input-border, var(--hairline));
+}
+
+.card :is(.c-name input[type="text"], .diffbox > input, .diffbox > textarea):focus {
+    outline: none;
+    border-color: var(--accent);
+}
+
+.card .c-name input[type="text"]:focus {
+    background: var(--vscode-input-background);
+}
+
+.card :is(input, textarea)::placeholder {
+    color: var(--vscode-input-placeholderForeground);
+    opacity: 0.6;
+}
+
+/* ---------------------------------------------------- errores en la fila */
+
+.card :is(input, textarea)[aria-invalid="true"] {
+    border-bottom-color: var(--error);
+}
+
+.field-error {
+    margin-top: 2px;
+    font-size: 11px;
+    line-height: 1.35;
+    color: var(--error);
+}
+
+/* ----------------------------------------------------------- campos sueltos */
 
 .field {
     display: flex;
     flex-direction: column;
-    gap: var(--sp-1);
+    gap: 4px;
 }
 
 .field > label {
-    font-size: 0.9em;
-    color: var(--vscode-descriptionForeground);
+    font-size: 12px;
+    font-weight: 600;
 }
 
-input[type="text"],
-textarea {
+.field > :is(input, textarea) {
     width: 100%;
-    min-height: var(--control-h);
-    padding: var(--sp-1) var(--sp-2);
-    border: 1px solid var(--vscode-input-border, transparent);
-    border-radius: var(--radius);
+    max-width: 640px;
+    padding: 4px 6px;
+    border: 1px solid var(--vscode-input-border, var(--hairline));
+    border-radius: 2px;
     background: var(--vscode-input-background);
     color: var(--vscode-input-foreground);
-    font-family: inherit;
-    font-size: inherit;
+    font-family: var(--mono);
+    font-size: 12.5px;
 }
 
-input[type="text"]::placeholder,
-textarea::placeholder {
-    color: var(--vscode-input-placeholderForeground);
-}
-
-textarea {
-    min-height: 96px;
-    font-family: var(--vscode-editor-font-family);
-    font-size: var(--vscode-editor-font-size);
+.field > textarea {
     resize: vertical;
-    white-space: pre;
-    overflow-wrap: normal;
-    overflow-x: auto;
+}
+
+.field > :is(input, textarea):focus {
+    outline: none;
+    border-color: var(--accent);
+}
+
+.ignored-field {
+    margin-top: 30px;
+}
+
+#ignored-help {
+    margin-top: 6px;
+}
+
+#environments-help {
+    margin-top: 8px;
 }
 
 /* ----------------------------------------------------- estados vacios */
 
 .empty {
-    border: 1px dashed var(--vscode-panel-border);
-    border-radius: var(--radius);
-    padding: var(--sp-4);
-    margin-bottom: var(--sp-3);
-    color: var(--vscode-descriptionForeground);
-    max-width: 70ch;
+    max-width: 78ch;
+    padding: 10px 0 10px 12px;
+    border-left: 2px solid var(--hairline);
+    font-size: 12.5px;
+    color: var(--muted);
 }
 
 .empty p {
-    margin: 0 0 var(--sp-2);
+    margin: 0;
 }
 
-.empty p:last-child {
-    margin-bottom: 0;
+/* ------------------------------------------------------ prefijo repetido */
+
+/* Aviso propio y no confirm(): los dialogos nativos bloquean el webview. */
+.duplicate-dialog {
+    margin: 0 0 16px;
+    padding: 10px 14px;
+    border-left: 2px solid var(--vscode-editorWarning-foreground, var(--accent));
+    background: var(--vscode-textBlockQuote-background, var(--vscode-editorWidget-background));
 }
 
-.empty code {
-    font-family: var(--vscode-editor-font-family);
-    color: var(--vscode-textPreformat-foreground);
+.duplicate-dialog p {
+    max-width: 80ch;
+    margin: 4px 0 10px;
+    font-size: 12.5px;
+}
+
+.duplicate-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 16px;
+}
+
+.duplicate-actions button:not(.primary) {
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--vscode-textLink-foreground);
+}
+
+.duplicate-actions button:not(.primary):hover {
+    text-decoration: underline;
+}
+
+/* ------------------------------------------------------------- angosto */
+
+@media (max-width: 720px) {
+    /* El menu pasa arriba, en una fila que se puede desplazar. */
+    .shell {
+        grid-template-columns: 1fr;
+    }
+
+    .sidenav {
+        position: static;
+        height: auto;
+        padding: 8px 0 0;
+        border-right: none;
+        border-bottom: 1px solid var(--hairline);
+    }
+
+    .sidenav > .crumb,
+    .legend {
+        display: none;
+    }
+
+    .tabs {
+        flex-direction: row;
+        overflow-x: auto;
+    }
+
+    .tab {
+        width: auto;
+        white-space: nowrap;
+    }
+
+    .main {
+        padding: 0 14px 40px;
+    }
+
+    .toolbar {
+        margin: 0 -14px 14px;
+        padding: 12px 14px 10px;
+    }
+
+    /* Cada regla se apila: nombre arriba y un ambiente por linea. */
+    .list-head {
+        display: none !important;
+    }
+
+    .card.layout-columns {
+        grid-template-columns: 1fr auto;
+        row-gap: 6px;
+    }
+
+    .layout-columns .c-env {
+        grid-column: 1 / -1;
+    }
+
+    .layout-columns :is(.env-label, .name-label) {
+        position: static;
+        width: auto;
+        height: auto;
+        clip: auto;
+        font-size: 11px;
+        color: var(--muted);
+    }
 }
 
 @media (prefers-reduced-motion: reduce) {
     * {
         transition: none !important;
     }
+}
+
+/* --------------------------------------------------------- probador en vivo */
+
+/*
+ * Queda abajo y visible mientras se editan las reglas (sticky), para ver el
+ * efecto de cada cambio al instante. Se puede plegar.
+ */
+.tester {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    margin: 28px -24px -48px;
+    padding: 10px 24px 14px;
+    border-top: 1px solid var(--hairline);
+    background: var(--vscode-sideBar-background, var(--vscode-editor-background));
+}
+
+.tester-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 12px;
+}
+
+.tester-toggle {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--muted);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+}
+
+.tester-toggle:hover {
+    color: var(--vscode-foreground);
+}
+
+.tester-toggle .chevron {
+    display: inline-block;
+    transition: transform 120ms ease;
+}
+
+.tester-toggle[aria-expanded="false"] .chevron {
+    transform: rotate(-90deg);
+}
+
+.tester-hint {
+    font-size: 11.5px;
+    color: var(--muted);
+}
+
+.tester-body {
+    margin-top: 8px;
+}
+
+#tester-input {
+    display: block;
+    width: 100%;
+    min-height: 28px;
+    max-height: 30vh;
+    padding: 4px 8px;
+    border: 1px solid var(--vscode-input-border, var(--hairline));
+    border-radius: 2px;
+    background: var(--vscode-input-background);
+    color: var(--vscode-input-foreground);
+    font-family: var(--mono);
+    font-size: 12.5px;
+    line-height: 1.6;
+    white-space: pre;
+    overflow: auto;
+    field-sizing: content;
+    resize: none;
+}
+
+#tester-input:focus {
+    outline: none;
+    border-color: var(--accent);
+}
+
+.tester-output {
+    max-height: 32vh;
+    margin-top: 8px;
+    overflow: auto;
+}
+
+.tester-output:empty {
+    display: none;
+}
+
+.try-row {
+    display: grid;
+    grid-template-columns: 120px minmax(0, max-content) 1fr;
+    gap: 2px 14px;
+    align-items: baseline;
+    padding: 2px 0;
+}
+
+.try-env {
+    font-size: 11px;
+    color: var(--muted);
+    white-space: nowrap;
+}
+
+.try-text {
+    margin: 0;
+    font-family: var(--mono);
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: var(--vscode-foreground);
+    white-space: pre;
+    overflow-x: auto;
+}
+
+/* Fuera del espejo la marca se ve con el texto: fondo tenue y raya del color. */
+.try-text mark {
+    color: inherit;
+    border-radius: 2px 2px 0 0;
+    background: color-mix(in srgb, var(--env-color) 26%, transparent);
+    box-shadow: inset 0 -2px 0 var(--env-color);
+}
+
+.try-why {
+    font-size: 11.5px;
+    color: var(--muted);
+}
+
+.try-why .warn,
+.tester-error {
+    color: var(--vscode-editorWarning-foreground, var(--muted));
+}
+
+@media (max-width: 720px) {
+    .tester {
+        margin: 24px -14px -40px;
+        padding: 10px 14px 12px;
+    }
+
+    .try-row {
+        grid-template-columns: 1fr;
+    }
+}
+
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
+
+/* Valor precargado a partir del nombre: se ve como propuesta hasta que se edita. */
+.card .diffbox > input[data-suggested="true"] {
+    color: var(--muted);
+    font-style: italic;
 }

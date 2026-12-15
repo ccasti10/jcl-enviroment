@@ -84,6 +84,7 @@ function renderWithDemoConfig(config: any = CONFIG_DEMO) {
     const context: any = {
         console,
         setTimeout,
+        clearTimeout,
         document: {
             getElementById: getById,
             addEventListener: () => undefined,
@@ -105,6 +106,8 @@ function renderWithDemoConfig(config: any = CONFIG_DEMO) {
     };
 
     vm.createContext(context);
+    // Igual que en el panel: primero las piezas comunes, despues el script.
+    vm.runInContext(fs.readFileSync(path.join(process.cwd(), 'media', 'panelCommon.js'), 'utf8'), context);
     vm.runInContext(fs.readFileSync(SCRIPT_PATH, 'utf8'), context);
 
     return { getById, context };
@@ -138,7 +141,9 @@ describe('configWebView (render)', () => {
         const { getById } = renderWithDemoConfig();
         const card = getById('prefix-list').children[0].innerHTML as string;
 
-        assert.ok(card.includes('Prefijo origen'), 'falta el label de la cabecera');
+        // "Grupo" y no "Prefijo origen": cualquier valor de la fila se convierte,
+        // no solo el primero (la etiqueta anterior confundia, plan #35).
+        assert.ok(/<label for="[^"]+" class="name-label">Grupo<\/label>/.test(card), 'falta el label de la cabecera');
         assert.ok(card.includes('value="PCRE"'), 'no se cargo el valor del prefijo');
 
         for (const environment of ['DESARROLLO', 'TEST', 'PRODUCCION']) {
@@ -354,5 +359,256 @@ describe('configWebView (buscador)', () => {
             'con 12 prefijos el buscador tiene que estar visible'
         );
         assert.strictEqual(getById('prefix-list').children.length, 12, 'se dibujan todas');
+    });
+});
+
+describe('configWebView (validacion en la fila)', () => {
+    const AMBIENTES = ['DESARROLLO', 'TEST', 'PRODUCCION'];
+    const errores = (filas: any) => {
+        const { context } = renderWithDemoConfig();
+        // Array.from en este realm: los arrays del vm fallan en deepStrictEqual.
+        return Array.from(context.validateSections(filas, AMBIENTES) as any[],
+            (e: any) => `${e.section}#${e.index}:${e.env ?? 'nombre'}:${e.kind}:${e.message}`);
+    };
+
+    it('debe marcar en las dos filas un prefijo repetido', () => {
+        const lista = errores({
+            prefixMappings: [
+                { name: 'EXPL', values: { DESARROLLO: 'DESA', TEST: 'TEST', PRODUCCION: 'EXPL' } },
+                { name: 'PXPL', values: { DESARROLLO: 'DXPL', TEST: 'test', PRODUCCION: 'PXPL' } }
+            ]
+        });
+
+        assert.deepStrictEqual(lista, [
+            'prefixMappings#0:TEST:duplicate-prefix:también en la fila PXPL',
+            'prefixMappings#1:TEST:duplicate-prefix:también en la fila EXPL'
+        ]);
+    });
+
+    it('no debe marcar como repetido el nombre que coincide con un valor de su propia fila', () => {
+        assert.deepStrictEqual(errores({
+            prefixMappings: [{ name: 'PCRE', values: { DESARROLLO: 'DCRE', TEST: 'TCRE', PRODUCCION: 'PCRE' } }]
+        }), []);
+    });
+
+    it('debe marcar un prefijo de mas de 8 caracteres o que empieza con numero', () => {
+        const lista = errores({
+            prefixMappings: [{ name: 'PCRE', values: { DESARROLLO: 'DESARROLLO1', TEST: '1TCR', PRODUCCION: 'PCRE' } }]
+        });
+
+        assert.strictEqual(lista.length, 2);
+        assert.ok(lista.every((e: string) => e.includes(':format:')));
+    });
+
+    it('debe marcar la libreria cuya linea DD pasaria de la columna 71', () => {
+        const largo = 'PCRE.NOMBRE.MUY.LARGO.DE.UNA.LIBRERIA.LOADLIB';
+        const lista = errores({
+            libraries: [{ name: 'JOBLIB', values: { DESARROLLO: 'DCRE.BATCH.LOADLIB', TEST: '', PRODUCCION: `PCRE.A\n${largo}` } }]
+        });
+
+        assert.strictEqual(lista.length, 1);
+        assert.ok(lista[0].startsWith('libraries#0:PRODUCCION:format:'), lista[0]);
+    });
+
+    it('debe marcar las lineas de un bloque que pasan de la columna 71', () => {
+        const lista = errores({
+            blockTemplates: [{ name: 'STEPLIB', values: { DESARROLLO: `//STEPLIB  DD  DSN=A.B,DISP=SHR\n//${'X'.repeat(70)}`, TEST: '', PRODUCCION: '' } }]
+        });
+
+        assert.deepStrictEqual(lista, ['blockTemplates#0:DESARROLLO:format:la línea 2 pasa de la columna 71']);
+    });
+
+    it('debe marcar un dataset completo repetido en otra regla', () => {
+        const lista = errores({
+            completeDatasetRules: [
+                { name: 'A', values: { DESARROLLO: 'DCRE.X', TEST: '', PRODUCCION: 'PCRE.X' } },
+                { name: 'B', values: { DESARROLLO: 'DCRE.X', TEST: '', PRODUCCION: 'OTRO.Y' } }
+            ]
+        });
+
+        assert.deepStrictEqual(lista, ['completeDatasetRules#1:DESARROLLO:duplicate:también en la regla A']);
+    });
+
+    it('debe ordenar los ambientes por ciclo de vida al cargar la configuracion', () => {
+        const { getById } = renderWithDemoConfig();
+
+        assert.strictEqual(getById('environments').value, 'DESARROLLO, TEST, PRODUCCION');
+    });
+});
+
+describe('configWebView (precarga de ambientes)', () => {
+    it('debe llenar los campos vacios o sugeridos y respetar lo que escribio el usuario', () => {
+        const { context } = renderWithDemoConfig();
+        const campos = [
+            { env: 'DESARROLLO', value: '', suggested: false },
+            { env: 'TEST', value: 'TAAA.VIEJO', suggested: true },
+            { env: 'PRODUCCION', value: 'ESCRITO.A.MANO', suggested: false }
+        ];
+
+        const resultado = context.mergeSuggestion(campos, {
+            DESARROLLO: 'DAAA.NW.X',
+            TEST: 'TAAA.NW.X',
+            PRODUCCION: 'PAAA.NW.X'
+        });
+
+        assert.strictEqual(JSON.stringify(resultado), JSON.stringify([
+            { env: 'DESARROLLO', value: 'DAAA.NW.X', suggested: true },
+            { env: 'TEST', value: 'TAAA.NW.X', suggested: true },
+            { env: 'PRODUCCION', value: 'ESCRITO.A.MANO', suggested: false }
+        ]));
+    });
+
+    it('debe vaciar las sugerencias si el nombre ya no sirve para sugerir', () => {
+        const { context } = renderWithDemoConfig();
+        const resultado = context.mergeSuggestion([{ env: 'TEST', value: 'TAAA.NW.X', suggested: true }], {});
+
+        assert.strictEqual(JSON.stringify(resultado), JSON.stringify([{ env: 'TEST', value: '', suggested: false }]));
+    });
+});
+
+describe('configWebView (probador en vivo)', () => {
+    const salida = {
+        mode: 'dataset',
+        results: [
+            { environment: 'DESARROLLO', text: 'DXPL.BATCH.LOADLIB', changed: true, reasons: ['prefijo PXPL'], unknownPrefixes: [], warnings: [] },
+            { environment: 'PRODUCCION', text: 'PXPL.BATCH.LOADLIB', changed: false, reasons: [], unknownPrefixes: [], warnings: [] },
+            { environment: 'TEST', text: 'DB2.X', changed: false, reasons: [], unknownPrefixes: ['DB2'], warnings: [] }
+        ]
+    };
+
+    it('debe mostrar cada ambiente con su color, lo que cambia marcado y la regla', () => {
+        const { context } = renderWithDemoConfig();
+        const html: string = context.renderTryResults(salida, 'PXPL.BATCH.LOADLIB');
+
+        assert.ok(/try-row env-dev[\s\S]*?<pre class="try-text"><mark>DXPL<\/mark>\.BATCH\.LOADLIB<\/pre>[\s\S]*?prefijo PXPL/.test(html), html);
+        assert.ok(/try-row env-prod[\s\S]*?sin cambios/.test(html));
+        assert.ok(html.includes('prefijo DB2 sin configurar'));
+    });
+
+    it('no debe dibujar nada sin resultados', () => {
+        const { context } = renderWithDemoConfig();
+
+        assert.strictEqual(context.renderTryResults({ mode: 'dataset', results: [] }, ''), '');
+    });
+});
+
+describe('configWebView (prefijos ignorados)', () => {
+    it('debe cargar los prefijos ignorados y volver a guardarlos', () => {
+        const { context, getById } = renderWithDemoConfig({ ...CONFIG_DEMO, ignoredPrefixes: ['DB2', 'SYS1'] });
+
+        assert.strictEqual(getById('ignored-prefixes').value, 'DB2, SYS1', 'deben verse en el panel');
+
+        const estado = context.normalize({ ...CONFIG_DEMO, ignoredPrefixes: ['DB2', 'SYS1'] });
+        const guardado = context.buildConfig(estado);
+
+        assert.strictEqual(JSON.stringify(guardado.ignoredPrefixes), JSON.stringify(['DB2', 'SYS1']));
+    });
+
+    it('no debe agregar el campo al JSON si no hay prefijos ignorados', () => {
+        const { context } = renderWithDemoConfig();
+        const guardado = context.buildConfig(context.normalize(CONFIG_DEMO));
+
+        assert.ok(!('ignoredPrefixes' in guardado));
+    });
+});
+
+/**
+ * Un prefijo en dos tarjetas hace que el motor use la primera sin avisar. Al
+ * guardar, el panel pregunta cual se queda y nunca guarda los dos.
+ */
+describe('configWebView (prefijos repetidos)', () => {
+    const tarjetas = () => [
+        { sourcePrefix: 'PCRE', targets: { DESARROLLO: 'DCRE', PRODUCCION: 'PCRE', TEST: 'TCRE' } },
+        { sourcePrefix: 'XCRE', targets: { DESARROLLO: 'DXCR', PRODUCCION: 'XCRE', TEST: 'tcre ' } }
+    ];
+
+    // Los objetos vienen de otro realm (vm): se comparan como JSON.
+    const json = (value: any) => JSON.stringify(value);
+
+    it('debe encontrar el prefijo repetido sin distinguir mayusculas ni espacios', () => {
+        const { context } = renderWithDemoConfig();
+        const conflicto = context.findPrefixDuplicate(tarjetas());
+
+        assert.ok(conflicto, 'debia detectar TCRE repetido');
+        assert.strictEqual(conflicto.value, 'TCRE');
+        assert.strictEqual(conflicto.earlier, 0);
+        assert.strictEqual(conflicto.later, 1);
+    });
+
+    it('no debe ver conflicto cuando cada prefijo esta en una sola tarjeta', () => {
+        const { context } = renderWithDemoConfig();
+        const sinRepetir = tarjetas();
+        sinRepetir[1].targets.TEST = 'TXCR';
+
+        assert.strictEqual(context.findPrefixDuplicate(sinRepetir), null);
+    });
+
+    it('no debe ver conflicto cuando el valor se repite dentro de la misma tarjeta', () => {
+        const { context } = renderWithDemoConfig();
+
+        // TEST y DESARROLLO comparten prefijo: es una sola regla, no dos.
+        const misma = [{ sourcePrefix: 'PCRE', targets: { DESARROLLO: 'DCRE', TEST: 'DCRE', PRODUCCION: 'PCRE' } }];
+
+        assert.strictEqual(context.findPrefixDuplicate(misma), null);
+    });
+
+    it('al sobrescribir debe quitar el valor solo de la tarjeta anterior', () => {
+        const { context } = renderWithDemoConfig();
+        const lista = tarjetas();
+        const resultado = context.resolvePrefixDuplicate(lista, context.findPrefixDuplicate(lista), true);
+
+        assert.strictEqual(json(resultado[0].targets), json({ DESARROLLO: 'DCRE', PRODUCCION: 'PCRE' }));
+        assert.strictEqual(resultado[1].targets.TEST, 'tcre ');
+        assert.strictEqual(context.findPrefixDuplicate(resultado), null, 'no deben quedar dos');
+    });
+
+    it('al no sobrescribir debe quitar el valor solo de la tarjeta nueva', () => {
+        const { context } = renderWithDemoConfig();
+        const lista = tarjetas();
+        const resultado = context.resolvePrefixDuplicate(lista, context.findPrefixDuplicate(lista), false);
+
+        assert.strictEqual(resultado[0].targets.TEST, 'TCRE');
+        assert.strictEqual(json(resultado[1].targets), json({ DESARROLLO: 'DXCR', PRODUCCION: 'XCRE' }));
+        assert.strictEqual(context.findPrefixDuplicate(resultado), null, 'no deben quedar dos');
+    });
+
+    it('debe eliminar la tarjeta que se queda sin valores', () => {
+        const { context } = renderWithDemoConfig();
+
+        // La misma tarjeta cargada dos veces.
+        const repetida = [tarjetas()[0], tarjetas()[0]];
+        let lista = repetida;
+        let conflicto;
+
+        while ((conflicto = context.findPrefixDuplicate(lista))) {
+            lista = context.resolvePrefixDuplicate(lista, conflicto, true);
+        }
+
+        assert.strictEqual(lista.length, 1, 'debe quedar una sola tarjeta');
+        assert.strictEqual(json(lista[0].targets), json(tarjetas()[0].targets));
+    });
+
+    it('debe renombrar la tarjeta que pierde el valor que usaba como nombre', () => {
+        const { context } = renderWithDemoConfig();
+        const lista = [
+            { sourcePrefix: 'PCRE', targets: { DESARROLLO: 'DCRE', PRODUCCION: 'PCRE' } },
+            { sourcePrefix: 'PCRE', targets: { DESARROLLO: 'DNUE', PRODUCCION: 'PCRE' } }
+        ];
+
+        const resultado = context.resolvePrefixDuplicate(lista, context.findPrefixDuplicate(lista), true);
+
+        assert.strictEqual(resultado[0].sourcePrefix, 'DCRE');
+        assert.strictEqual(json(resultado[0].targets), json({ DESARROLLO: 'DCRE' }));
+        assert.strictEqual(resultado[1].sourcePrefix, 'PCRE');
+    });
+
+    it('debe explicar en el aviso donde esta repetido y que hace cada opcion', () => {
+        const { context } = renderWithDemoConfig();
+        const lista = tarjetas();
+        const texto = context.describeDuplicate(lista, context.findPrefixDuplicate(lista));
+
+        assert.ok(texto.includes('TCRE'), texto);
+        assert.ok(texto.includes('"PCRE"') && texto.includes('"XCRE"'), texto);
+        assert.ok(texto.includes('TEST'), texto);
     });
 });

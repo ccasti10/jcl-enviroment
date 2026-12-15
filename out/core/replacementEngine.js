@@ -3,10 +3,15 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.ReplacementEngine = void 0;
 const types_1 = require("./types");
 const jclParser_1 = require("./jclParser");
+const controlStatementScanner_1 = require("./controlStatementScanner");
+/**
+ * Ambiente que no existe en ninguna regla: recorrer el JCL "hacia" él no
+ * reemplaza nada, así que las columnas que se registran son las originales.
+ */
+const SCAN_ONLY_ENVIRONMENT = '\u0000SOLO-UBICAR';
 const DSN_REGEX = /(?<![A-Za-z0-9_&])(DSN\s*=\s*)([A-Za-z0-9@#$\.\-]+)/gi;
 const ANONYMOUS_DD_REGEX = /^\/\/\s+DD\b/i;
-const IDCAMS_DELETE_ALTER_REGEX = /\b(DELETE|ALTER)(\s+)([A-Za-z0-9@#$][A-Za-z0-9@#$.\-]*)/gi;
-const IDCAMS_NAME_REGEX = /\b(NAME|RELATE|PATHENTRY)(\s*\(\s*)([A-Za-z0-9@#$][A-Za-z0-9@#$.\-]*)/gi;
+const IDCAMS_NAME_REGEX = /\b(NAME|RELATE|PATHENTRY|NEWNAME)(\s*\(\s*'?)([A-Za-z0-9@#$][A-Za-z0-9@#$.\-]*)/gi;
 // El procesador de comandos DSN (`RUN PROGRAM(...) PLAN(...) LIB('dataset')`)
 // siempre lee de SYSTSIN, corra bajo IKJEFT01 o bajo un PROC que lo invoque.
 // Por eso la marca es el nombre del DD y no el PGM= del step.
@@ -28,29 +33,69 @@ class ReplacementEngine {
                 replacements: 0,
                 unknownPrefixes: [],
                 warnings: ['No se indicó un ambiente destino válido.'],
-                unusedRules: []
+                unusedRules: [],
+                usedRules: []
             };
         }
+        const { lines: finalLines, ctx } = this.run(text, targetEnvironment);
+        return {
+            text: finalLines.join(eol),
+            replacements: ctx.replacements,
+            unknownPrefixes: Array.from(ctx.unknownPrefixes).sort(),
+            warnings: Array.from(ctx.warnings).sort(),
+            unusedRules: this.collectRuleLabels().filter(label => !ctx.usedRules.has(label)),
+            usedRules: Array.from(ctx.usedRules)
+        };
+    }
+    /**
+     * Dónde aparece cada prefijo sin configurar (para subrayarlo en el editor).
+     * Hace el mismo recorrido que un cambio de ambiente, así que marca justo
+     * los datasets que ese cambio dejaría sin tocar.
+     */
+    findUnknownPrefixes(text) {
+        return this.findDatasets(text)
+            .filter(occurrence => occurrence.kind === 'unknown')
+            .map(occurrence => {
+            const prefix = occurrence.dataset.split('.')[0];
+            return {
+                prefix: this.normalize(prefix),
+                line: occurrence.line,
+                start: occurrence.start,
+                end: occurrence.start + prefix.length
+            };
+        });
+    }
+    /** Todos los datasets que un cambio de ambiente recorrería, con su tipo. */
+    findDatasets(text) {
+        const occurrences = [];
+        this.run(text, SCAN_ONLY_ENVIRONMENT, occurrences);
+        return occurrences;
+    }
+    run(text, targetEnvironment, datasetOccurrences) {
         const parsed = this.parser.parseText(text);
         const ctx = {
             targetEnvironment,
             replacements: 0,
             unknownPrefixes: new Set(),
             warnings: new Set(),
-            usedRules: new Set()
+            usedRules: new Set(),
+            idcamsData: this.findIdcamsData(parsed),
+            scanner: new controlStatementScanner_1.ControlStatementScanner(),
+            ignoredPrefixes: new Set((Array.isArray(this.config.ignoredPrefixes) ? this.config.ignoredPrefixes : [])
+                .map(prefix => this.normalize(prefix))
+                .filter(prefix => prefix.length > 0)),
+            currentLine: -1,
+            datasetOccurrences
         };
         const completeDatasetIndex = this.buildCompleteDatasetIndex();
         // 1. Bloques completos.
         const blockProcessed = this.applyBlockTemplates(parsed, targetEnvironment, ctx);
         // 2/3/4. Datasets completos, prefijos y parámetros.
-        const finalLines = blockProcessed.map(line => this.applyLineLevelReplacements(line, targetEnvironment, completeDatasetIndex, ctx));
-        return {
-            text: finalLines.join(eol),
-            replacements: ctx.replacements,
-            unknownPrefixes: Array.from(ctx.unknownPrefixes).sort(),
-            warnings: Array.from(ctx.warnings).sort(),
-            unusedRules: this.collectRuleLabels().filter(label => !ctx.usedRules.has(label))
-        };
+        const lines = blockProcessed.map(line => {
+            ctx.currentLine = line.fromTemplate ? -1 : line.lineNumber;
+            return this.applyLineLevelReplacements(line, targetEnvironment, completeDatasetIndex, ctx);
+        });
+        return { lines, ctx };
     }
     // =====================================================================
     // BLOCK TEMPLATES
@@ -138,11 +183,15 @@ class ReplacementEngine {
         if (line.fromTemplate) {
             return line.rawText;
         }
+        // Cada bloque de data en línea arranca sin comandos pendientes.
+        if (line.type === types_1.JclLineType.InlineDataStart) {
+            ctx.scanner = new controlStatementScanner_1.ControlStatementScanner();
+        }
         // Excepción acotada a la Regla 2: los datasets de control de IDCAMS
         // (DELETE, ALTER, DEFINE ... NAME(...)) también deben migrar de ambiente,
         // aunque vivan dentro de un SYSIN DD *. El resto de la data en línea
         // sigue intocable.
-        if (line.type === types_1.JclLineType.InlineData && line.execProgram === 'IDCAMS') {
+        if (line.type === types_1.JclLineType.InlineData && ctx.idcamsData.has(line)) {
             return this.replaceIdcamsDatasets(line.rawText, targetEnvironment, completeDatasetIndex, ctx);
         }
         // Misma excepción para el LIB('dataset') del procesador de comandos DSN,
@@ -172,8 +221,8 @@ class ReplacementEngine {
     // DSN REPLACEMENTS
     // =====================================================================
     replaceDatasets(line, targetEnvironment, completeDatasetIndex, ctx) {
-        return line.replace(DSN_REGEX, (match, dsnKeyword, dataset) => {
-            const newDataset = this.resolveDataset(dataset, targetEnvironment, completeDatasetIndex, ctx);
+        return line.replace(DSN_REGEX, (match, dsnKeyword, dataset, offset) => {
+            const newDataset = this.resolveDataset(dataset, targetEnvironment, completeDatasetIndex, ctx, offset + dsnKeyword.length);
             if (newDataset === undefined) {
                 return match;
             }
@@ -182,21 +231,60 @@ class ReplacementEngine {
         });
     }
     /**
-     * Sustituye datasets de control IDCAMS (DELETE, ALTER, DEFINE ... NAME(...))
-     * dentro de un bloque SYSIN DD * de un step PGM=IDCAMS. A diferencia de DSN=,
-     * estos nombres de dataset son bare (sin keyword), por eso usan sus propios regex.
+     * Marca la data en línea que son comandos IDCAMS: la de un step PGM=IDCAMS,
+     * o el SYSIN de un step que llama a un PROC cuando todos sus comandos son de
+     * IDCAMS (el PGM= queda dentro del PROC y no se ve desde el JCL).
      */
-    replaceIdcamsDatasets(line, targetEnvironment, completeDatasetIndex, ctx) {
-        let text = line.replace(IDCAMS_DELETE_ALTER_REGEX, (match, verb, spacing, dataset) => {
-            const newDataset = this.resolveDataset(dataset, targetEnvironment, completeDatasetIndex, ctx);
+    findIdcamsData(parsed) {
+        const idcamsData = new Set();
+        for (let i = 0; i < parsed.length; i++) {
+            const start = parsed[i];
+            if (start.type !== types_1.JclLineType.InlineDataStart) {
+                continue;
+            }
+            const block = [];
+            for (let j = i + 1; j < parsed.length && parsed[j].type === types_1.JclLineType.InlineData; j++) {
+                block.push(parsed[j]);
+            }
+            const isIdcams = start.execProgram === 'IDCAMS' ||
+                (start.execProgram === undefined &&
+                    start.execProcedure !== undefined &&
+                    start.inlineDataDd === 'SYSIN' &&
+                    (0, controlStatementScanner_1.looksLikeIdcams)(block.map(line => line.rawText)));
+            if (isIdcams) {
+                block.forEach(line => idcamsData.add(line));
+            }
+        }
+        return idcamsData;
+    }
+    /**
+     * Sustituye los datasets que nombran DELETE y ALTER (los ubica el scanner,
+     * que entiende comillas, listas y continuaciones con '-').
+     */
+    replaceSpans(line, spans, targetEnvironment, completeDatasetIndex, ctx) {
+        let text = line;
+        // De derecha a izquierda, para que un reemplazo más largo no corra
+        // las posiciones de los que faltan.
+        for (const span of [...spans].sort((a, b) => b.start - a.start)) {
+            const dataset = text.slice(span.start, span.end);
+            const newDataset = this.resolveDataset(dataset, targetEnvironment, completeDatasetIndex, ctx, span.start);
             if (newDataset === undefined) {
-                return match;
+                continue;
             }
             ctx.replacements += 1;
-            return verb + spacing + newDataset;
-        });
-        text = text.replace(IDCAMS_NAME_REGEX, (match, keyword, opening, dataset) => {
-            const newDataset = this.resolveDataset(dataset, targetEnvironment, completeDatasetIndex, ctx);
+            text = text.slice(0, span.start) + newDataset + text.slice(span.end);
+        }
+        return text;
+    }
+    /**
+     * Sustituye datasets de control IDCAMS (DELETE, ALTER, DEFINE ... NAME(...))
+     * dentro de un bloque SYSIN DD * de IDCAMS. A diferencia de DSN=, estos
+     * nombres de dataset van sin keyword.
+     */
+    replaceIdcamsDatasets(line, targetEnvironment, completeDatasetIndex, ctx) {
+        let text = this.replaceSpans(line, ctx.scanner.scanLine(line), targetEnvironment, completeDatasetIndex, ctx);
+        text = text.replace(IDCAMS_NAME_REGEX, (match, keyword, opening, dataset, offset) => {
+            const newDataset = this.resolveDataset(dataset, targetEnvironment, completeDatasetIndex, ctx, offset + keyword.length + opening.length);
             if (newDataset === undefined) {
                 return match;
             }
@@ -210,8 +298,10 @@ class ReplacementEngine {
      * El dataset va entre comillas simples opcionales, que se preservan.
      */
     replaceDsnCommandDatasets(line, targetEnvironment, completeDatasetIndex, ctx) {
-        const text = line.replace(DSN_LIB_REGEX, (match, opening, openQuote, dataset, closeQuote, closing) => {
-            const newDataset = this.resolveDataset(dataset, targetEnvironment, completeDatasetIndex, ctx);
+        // El DELETE de TSO tiene la misma sintaxis que el de IDCAMS.
+        const withDeletes = this.replaceSpans(line, ctx.scanner.scanLine(line), targetEnvironment, completeDatasetIndex, ctx);
+        const text = withDeletes.replace(DSN_LIB_REGEX, (match, opening, openQuote, dataset, closeQuote, closing, offset) => {
+            const newDataset = this.resolveDataset(dataset, targetEnvironment, completeDatasetIndex, ctx, offset + opening.length + (openQuote ?? '').length);
             if (newDataset === undefined) {
                 return match;
             }
@@ -225,16 +315,24 @@ class ReplacementEngine {
      * Resuelve el valor destino de un dataset: Complete Dataset Rules (prioridad 1),
      * luego Prefix Mappings (prioridad 2). undefined = sin cambio.
      */
-    resolveDataset(dataset, targetEnvironment, completeDatasetIndex, ctx) {
+    resolveDataset(dataset, targetEnvironment, completeDatasetIndex, ctx, 
+    /** Columna del dataset en la línea, para ubicar prefijos desconocidos. */
+    start) {
         if (!dataset || dataset.startsWith('&')) {
             return undefined;
         }
+        const record = (kind) => {
+            if (ctx.datasetOccurrences && start !== undefined && ctx.currentLine >= 0) {
+                ctx.datasetOccurrences.push({ dataset, kind, line: ctx.currentLine, start, end: start + dataset.length });
+            }
+        };
         const normalizedDataset = this.normalize(dataset);
         // ------------------------------------------------------------
         // Prioridad 1: Complete Dataset Rules
         // ------------------------------------------------------------
         const completeMatch = completeDatasetIndex.get(normalizedDataset);
         if (completeMatch) {
+            record('complete');
             // La regla calzó aunque el valor destino sea igual al actual.
             ctx.usedRules.add(this.completeDatasetLabel(completeMatch.rule));
             const targetValue = this.getRecordValueByEnv(completeMatch.rule.environments, targetEnvironment);
@@ -252,12 +350,22 @@ class ReplacementEngine {
         const prefix = segments[0];
         const prefixGroup = this.findPrefixGroup(prefix);
         if (!prefixGroup) {
-            // Prefijo desconocido.
-            if (dataset.includes('.') && /^[A-Za-z0-9@#$\-]+$/.test(prefix)) {
-                ctx.unknownPrefixes.add(this.normalize(prefix));
+            // Prefijo desconocido, salvo que el usuario haya pedido ignorarlo.
+            const normalizedPrefix = this.normalize(prefix);
+            const looksLikePrefix = dataset.includes('.') && /^[A-Za-z0-9@#$\-]+$/.test(prefix);
+            if (looksLikePrefix && ctx.ignoredPrefixes.has(normalizedPrefix)) {
+                record('ignored');
+            }
+            else if (looksLikePrefix) {
+                ctx.unknownPrefixes.add(normalizedPrefix);
+                record('unknown');
+            }
+            else {
+                record('other');
             }
             return undefined;
         }
+        record('prefix');
         ctx.usedRules.add(this.prefixLabel(prefixGroup));
         const targetPrefix = this.getRecordValueByEnv(prefixGroup.environmentTargets, targetEnvironment);
         if (targetPrefix === undefined) {

@@ -90,6 +90,14 @@
         ],
         "additionalProperties": false
       }
+    },
+    "ignoredPrefixes": {
+      "type": "array",
+      "description": "Prefijos iguales en todos los ambientes (por ejemplo SYS1 o DB2): no se cambian y no se avisan como desconocidos.",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true
     }
   },
   "additionalProperties": false

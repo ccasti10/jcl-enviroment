@@ -5,15 +5,19 @@ import { ReplacementEngine } from './core/replacementEngine';
 import {
     loadJclEnvironmentsConfig,
     getOrCreateConfigFilePath,
+    onIgnoredConfigFiles,
+    resolveConfigFilePath,
     saveJclEnvironmentsConfig
 } from './core/configLoader';
 import { JclEnvironmentsConfig } from './core/config.types';
 import { BackupService } from './core/backupService';
-import { openConfigWebView } from './webview/configWebView';
+import { notifyConfigChanged, openConfigWebView } from './webview/configWebView';
+import { UnknownPrefixFeature } from './unknownPrefixes';
 
 let statusBarItem: vscode.StatusBarItem;
 let outputChannel: vscode.OutputChannel;
 let backupService: BackupService;
+let unknownPrefixes: UnknownPrefixFeature | undefined;
 
 let config: JclEnvironmentsConfig | undefined;
 let detector: EnvironmentDetector | undefined;
@@ -28,6 +32,14 @@ let debounceTimer: NodeJS.Timeout | undefined;
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
     outputChannel = vscode.window.createOutputChannel('JCL Switcher');
     backupService = new BackupService();
+
+    onIgnoredConfigFiles((chosen, ignored) => {
+        outputChannel.appendLine(`Configuración en uso: ${chosen}`);
+        outputChannel.appendLine(
+            `Se ignoraron otros jcl-environments.json (carpetas ocultas o más profundas): ${ignored.join(', ')}. ` +
+            'Para fijar uno, usa el ajuste jclSwitcher.configFilePath.'
+        );
+    });
 
     statusBarItem = vscode.window.createStatusBarItem(
         vscode.StatusBarAlignment.Right,
@@ -108,7 +120,30 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     context.subscriptions.push(configWatcher);
 
     await refreshConfig();
+
+    unknownPrefixes = new UnknownPrefixFeature({
+        getConfig: () => config,
+        getCurrentEnvironment,
+        refreshConfig,
+        isJclFile,
+        log: message => outputChannel.appendLine(message)
+    });
+    unknownPrefixes.register(context);
+
     updateStatusBar();
+}
+
+/** Ambiente actual del documento: el marcado a mano o el detectado sin ambigüedad. */
+function getCurrentEnvironment(document: vscode.TextDocument): string | undefined {
+    const manual = manualOverrides.get(document.uri.toString());
+
+    if (manual) {
+        return manual;
+    }
+
+    const detection = detector?.detectText(document.getText());
+
+    return detection && !detection.isAmbiguous ? detection.detectedEnvironment : undefined;
 }
 
 export function deactivate(): void {
@@ -134,6 +169,10 @@ async function refreshConfig(): Promise<void> {
     } else {
         outputChannel.appendLine('Configuración JCL cargada correctamente.');
     }
+
+    // Antes de volver: quien llama (agregar prefijo) cuenta los subrayados al terminar.
+    unknownPrefixes?.updateAll();
+    notifyConfigChanged(config);
 
     updateStatusBar();
 }
@@ -421,13 +460,58 @@ async function restoreOriginal(): Promise<void> {
     updateStatusBar();
 }
 
+/**
+ * Config para el panel. Si el archivo existe pero no se puede leer, falla en
+ * vez de devolver una config vacía: el panel la mostraría vacía y al guardar
+ * borraría todas las reglas.
+ */
+async function loadConfigForPanel(): Promise<JclEnvironmentsConfig> {
+    const loaded = await loadJclEnvironmentsConfig();
+
+    if (loaded) {
+        return loaded;
+    }
+
+    const filePath = await resolveConfigFilePath();
+
+    if (filePath) {
+        try {
+            await fs.access(filePath);
+        } catch {
+            return {};
+        }
+
+        throw new Error(
+            'jcl-environments.json tiene un error y no se puede leer. Corrígelo antes de usar el panel, para no perder las reglas que tiene.'
+        );
+    }
+
+    return {};
+}
+
 async function configVisual(extensionUri: vscode.Uri): Promise<void> {
     try {
-        const currentConfig = config ?? (await loadJclEnvironmentsConfig()) ?? {};
+        await loadConfigForPanel();
+    } catch (error) {
+        const abrir = 'Abrir el JSON';
+        const eleccion = await vscode.window.showErrorMessage(
+            `JCL Switcher: ${error instanceof Error ? error.message : String(error)}`,
+            abrir
+        );
 
+        if (eleccion === abrir) {
+            await configJson();
+        }
+
+        return;
+    }
+
+    try {
         openConfigWebView(
             extensionUri,
-            currentConfig,
+            // Se lee al abrir y en cada "Recargar", no una sola vez: si la
+            // config cambió mientras el panel estaba abierto, Recargar la trae.
+            loadConfigForPanel,
             async (newConfig: JclEnvironmentsConfig) => {
                 const savedPath = await saveJclEnvironmentsConfig(newConfig);
                 await refreshConfig();
@@ -608,18 +692,24 @@ function logUnusedRules(unusedRules: string[]): void {
 }
 
 /**
- * Avisa de los prefijos sin configurar y ofrece abrir el panel para agregarlos.
+ * Avisa de los prefijos sin configurar y ofrece "Analizar JCL", que los marca
+ * en el editor y los junta en un panel. Sin pedirlo, el JCL no se marca.
  */
-async function reportUnknownPrefixes(message: string, unknownPrefixes: string[]): Promise<void> {
-    if (unknownPrefixes.length === 0) {
+async function reportUnknownPrefixes(message: string, prefixes: string[]): Promise<void> {
+    if (prefixes.length === 0) {
         return;
     }
 
-    const agregar = 'Agregar prefijo';
-    const eleccion = await vscode.window.showWarningMessage(message, agregar);
+    // Sin marcas en el editor hasta que el usuario lo pida: "Analizar JCL" las
+    // muestra y junta lo pendiente para cargarlo de una vez.
+    const analizar = 'Analizar JCL';
+    const eleccion = await vscode.window.showWarningMessage(
+        `${message} "Analizar JCL" los marca en el JCL y los junta para cargarlos de una vez.`,
+        analizar
+    );
 
-    if (eleccion === agregar) {
-        await vscode.commands.executeCommand('jclSwitcher.configVisual');
+    if (eleccion === analizar) {
+        await vscode.commands.executeCommand('jclSwitcher.analyze');
     }
 }
 

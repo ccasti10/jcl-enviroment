@@ -1,6 +1,7 @@
 import { JclLineType, ParsedLine } from './types';
 import { JclParser } from './jclParser';
 import { JclEnvironmentsConfig } from './config.types';
+import { orderEnvironments } from './environmentOrder';
 
 export interface DetectionResult {
     detectedEnvironment?: string;
@@ -36,7 +37,8 @@ export class EnvironmentDetector {
      * Returns all environments found in the configuration.
      */
     public getKnownEnvironments(): string[] {
-        return Array.from(this.envOriginal.values()).sort();
+        // Por ciclo de vida (Desarrollo → Test → Producción), no alfabético.
+        return orderEnvironments(Array.from(this.envOriginal.values()).sort());
     }
 
     /**

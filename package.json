@@ -3,7 +3,7 @@
   "displayName": "JCL Environment Switcher",
   "description": "Cambia dinámicamente las referencias de ambiente en JCL.",
   "version": "0.1.0",
-  "publisher": "ccastillo",
+  "publisher": "ccasti10",
   "license": "MIT",
   "icon": "media/icon.png",
   "repository": {
@@ -75,8 +75,39 @@
       {
         "command": "jclSwitcher.configJson",
         "title": "JCL Switcher: Editar Configuración (JSON)"
+      },
+      {
+        "command": "jclSwitcher.analyze",
+        "title": "JCL Switcher: Analizar JCL (prefijos, datasets y parámetros sin configurar)"
+      },
+      {
+        "command": "jclSwitcher.addPrefix",
+        "title": "JCL Switcher: Agregar prefijo a la configuración…"
+      },
+      {
+        "command": "jclSwitcher.ignorePrefix",
+        "title": "JCL Switcher: Ignorar siempre este prefijo"
       }
     ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "jclSwitcher.analyze",
+          "when": "editorLangId == jcl || resourceExtname =~ /^\\.(jcl|jclinc|proc|prc)$/i",
+          "group": "0_jclSwitcher@0"
+        },
+        {
+          "command": "jclSwitcher.addPrefix",
+          "when": "jclSwitcher.cursorOnUnknownPrefix",
+          "group": "0_jclSwitcher@1"
+        },
+        {
+          "command": "jclSwitcher.ignorePrefix",
+          "when": "jclSwitcher.cursorOnUnknownPrefix",
+          "group": "0_jclSwitcher@2"
+        }
+      ]
+    },
     "configuration": {
       "title": "JCL Environment Switcher",
       "properties": {

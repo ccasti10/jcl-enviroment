@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import { JclEnvironmentsConfig } from './config.types';
+import { pickConfigFile } from './configPick';
 
 export async function resolveConfigFilePath(): Promise<string | undefined> {
     const settings = vscode.workspace.getConfiguration('jclSwitcher');
@@ -24,17 +25,32 @@ export async function resolveConfigFilePath(): Promise<string | undefined> {
         return path.join(firstFolder.uri.fsPath, configuredPath);
     }
 
-    const files = await vscode.workspace.findFiles(
-        '**/jcl-environments.json',
-        '**/node_modules/**',
-        1
-    );
+    // Todos, no solo el primero: VS Code no garantiza el orden y "el primero"
+    // llegó a ser una copia vieja dentro de .claude/worktrees. pickConfigFile
+    // descarta carpetas ocultas y elige siempre el mismo.
+    const files = await vscode.workspace.findFiles('**/jcl-environments.json', '**/node_modules/**');
+    const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    const pick = pickConfigFile(files.map(file => file.fsPath), root);
 
-    if (files.length > 0) {
-        return files[0].fsPath;
+    if (pick.chosen && pick.ignored.length > 0) {
+        const key = pick.ignored.join('|');
+
+        // Una vez por combinación: la config se relee seguido (al guardar, al editar).
+        if (key !== lastIgnoredReport) {
+            lastIgnoredReport = key;
+            reportIgnored?.(pick.chosen, pick.ignored);
+        }
     }
 
-    return undefined;
+    return pick.chosen;
+}
+
+let lastIgnoredReport = '';
+let reportIgnored: ((chosen: string, ignored: string[]) => void) | undefined;
+
+/** Para avisar en el canal de salida qué archivos de configuración se ignoraron. */
+export function onIgnoredConfigFiles(listener: (chosen: string, ignored: string[]) => void): void {
+    reportIgnored = listener;
 }
 
 export async function getOrCreateConfigFilePath(): Promise<string> {

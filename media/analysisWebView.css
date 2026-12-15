@@ -1,0 +1,503 @@
+/*
+ * Panel de analisis de JCL Switcher.
+ *
+ * Estilo "nativo de VS Code", como el editor de Configuracion: plano, sin
+ * tarjetas ni pastillas, secciones con titulos chicos en mayusculas, filas
+ * separadas por una linea fina y valores que se editan en el lugar.
+ *
+ * Solo variables --vscode-*: respeta el tema (claro, oscuro, alto contraste) y
+ * el CSP del panel no deja cargar nada externo.
+ */
+
+:root {
+    --mono: var(--vscode-editor-font-family), ui-monospace, Menlo, Consolas, monospace;
+    --hairline: var(--vscode-editorGroup-border, var(--vscode-panel-border));
+    --muted: var(--vscode-descriptionForeground);
+    --accent: var(--vscode-focusBorder);
+    --current: var(--vscode-editorWarning-foreground, var(--vscode-foreground));
+    --ok: var(--vscode-testing-iconPassed, var(--vscode-charts-green, var(--vscode-foreground)));
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    padding: 16px 22px 76px;
+    font-family: var(--vscode-font-family);
+    font-size: var(--vscode-font-size);
+    line-height: 1.45;
+    color: var(--vscode-foreground);
+    background: var(--vscode-editor-background);
+}
+
+code {
+    font-family: var(--mono);
+}
+
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
+
+/* ------------------------------------------------------------- cabecera */
+
+.crumb {
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+.head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px 16px;
+    margin: 2px 0 6px;
+}
+
+h1 {
+    margin: 0;
+    font-family: var(--mono);
+    font-size: 1.35em;
+    font-weight: 600;
+}
+
+.environment {
+    font-size: 12px;
+    color: var(--muted);
+}
+
+.environment strong {
+    color: var(--vscode-foreground);
+    font-weight: 600;
+}
+
+/* ---------------------------------------------------------------- resumen */
+
+.stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    margin: 14px 0 0;
+    border-top: 1px solid var(--hairline);
+    border-bottom: 1px solid var(--hairline);
+}
+
+.stat {
+    padding: 8px 12px 9px;
+    border-right: 1px solid var(--hairline);
+}
+
+.stat:last-child {
+    border-right: none;
+}
+
+.stat .k {
+    font-size: 10.5px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+.stat .v {
+    font-family: var(--mono);
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 1.25;
+}
+
+.stat .v small {
+    margin-left: 7px;
+    font-family: var(--vscode-font-family);
+    font-size: 11.5px;
+    font-weight: 400;
+    color: var(--muted);
+}
+
+.stat.pending .v {
+    color: var(--vscode-editorWarning-foreground, var(--vscode-foreground));
+}
+
+.stat.ok .v {
+    color: var(--ok);
+}
+
+.meter {
+    height: 3px;
+    background: var(--hairline);
+}
+
+.meter span {
+    display: block;
+    height: 100%;
+    width: 0;
+    background: var(--ok);
+    transition: width 400ms ease-out;
+}
+
+/* Boton con aspecto de enlace, como las acciones del editor de Configuracion. */
+.link {
+    margin-left: auto;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--vscode-textLink-foreground);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.link:hover {
+    color: var(--vscode-textLink-activeForeground, var(--vscode-textLink-foreground));
+    text-decoration: underline;
+}
+
+/* -------------------------------------------------------------- secciones */
+
+.group {
+    margin-top: 22px;
+}
+
+h2 {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    margin: 0;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--hairline);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+h2 .count {
+    font-weight: 400;
+    letter-spacing: 0;
+    text-transform: none;
+}
+
+.help {
+    margin: 6px 0 6px;
+    font-size: 12px;
+    color: var(--muted);
+}
+
+/* ---------------------------------------------------------------- tablas */
+
+.grid {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: auto;
+}
+
+.grid th {
+    padding: 8px 8px 4px;
+    font-size: 11px;
+    font-weight: 500;
+    text-align: left;
+    color: var(--muted);
+    white-space: nowrap;
+}
+
+.grid th.current {
+    color: var(--vscode-foreground);
+}
+
+.tag {
+    margin-left: 6px;
+    font-weight: 400;
+    color: var(--muted);
+}
+
+.tag::before {
+    content: "· ";
+}
+
+.grid td {
+    padding: 7px 8px;
+    vertical-align: top;
+    border-bottom: 1px solid var(--hairline);
+}
+
+.c-check {
+    width: 26px;
+    padding-right: 0 !important;
+}
+
+.c-item {
+    width: 1%;
+    white-space: nowrap;
+    padding-right: 20px !important;
+}
+
+.c-action {
+    width: 1%;
+    white-space: nowrap;
+}
+
+/* Fila incluida: una barra fina a la izquierda, como la seleccion de VS Code. */
+.row:has(input[type="checkbox"]:checked) td:first-child {
+    box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.row:hover td {
+    background: var(--vscode-list-hoverBackground);
+}
+
+.name {
+    display: block;
+    font-family: var(--mono);
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.meta {
+    margin-top: 1px;
+    font-size: 11.5px;
+    color: var(--muted);
+}
+
+input[type="checkbox"] {
+    margin: 3px 0 0;
+    accent-color: var(--vscode-button-background);
+    cursor: pointer;
+}
+
+/* --------------------------------------------------- valores editables */
+
+/*
+ * Se ven como texto con un subrayado fino; el borde aparece al pasar el mouse
+ * o al enfocar. La caja, la letra y el espaciado los fija panelCommon.css
+ * (.diffbox), igual para el campo y su espejo: aca solo va lo que no mueve
+ * el texto de lugar.
+ */
+.c-env .diffbox > :is(input, textarea) {
+    min-width: 9ch;
+    border-bottom-color: var(--hairline);
+    border-radius: 2px;
+    color: var(--vscode-foreground);
+}
+
+/*
+ * Las listas (JOBLIB) se muestran completas, sin barra ni manija: el campo
+ * crece hasta su contenido (field-sizing) y la columna se ensancha con el.
+ */
+.c-env .diffbox > textarea {
+    width: auto;
+    min-width: 100%;
+    field-sizing: content;
+    resize: none;
+    overflow: hidden;
+}
+
+.c-env .diffbox > :is(input, textarea):hover {
+    border-color: var(--vscode-input-border, var(--hairline));
+}
+
+.c-env .diffbox > :is(input, textarea):focus {
+    outline: none;
+    border-color: var(--accent);
+}
+
+/* El ambiente del JCL: fijo y en gris. */
+.c-env .diffbox > :is(input, textarea)[readonly] {
+    border-color: transparent;
+    color: var(--muted);
+    cursor: default;
+}
+
+/* Ignorar no usa valores por ambiente. */
+.row[data-action="ignore"] .c-env .diffbox {
+    visibility: hidden;
+}
+
+/* --------------------------------------------------- Agregar · Ignorar */
+
+.choice {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    border: none;
+    font-size: 12.5px;
+}
+
+.choice input[type="radio"] {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.choice label {
+    color: var(--muted);
+    cursor: pointer;
+    padding-bottom: 1px;
+    border-bottom: 1px solid transparent;
+}
+
+.choice label:hover {
+    color: var(--vscode-foreground);
+}
+
+.choice input[type="radio"]:checked + label {
+    color: var(--vscode-foreground);
+    border-bottom-color: var(--accent);
+}
+
+.choice input[type="radio"]:focus-visible + label {
+    outline: 1px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.sep {
+    color: var(--muted);
+}
+
+/* ----------------------------------------------------------- avisos */
+
+.notice {
+    margin: 14px 0 0;
+    padding: 6px 10px;
+    border-left: 2px solid var(--vscode-editorWarning-foreground, var(--accent));
+    background: var(--vscode-textBlockQuote-background, transparent);
+    font-size: 12.5px;
+}
+
+.notice.done {
+    border-left-color: var(--ok);
+}
+
+.notice.error {
+    border-left-color: var(--vscode-errorForeground);
+}
+
+.configured {
+    margin: 20px 0 0;
+    font-size: 12px;
+    color: var(--muted);
+}
+
+.configured .label {
+    margin-right: 10px;
+    font-size: 11px;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+}
+
+/* Texto limpio: VS Code le pone fondo a <code> por defecto. */
+.configured code {
+    margin-right: 14px;
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    color: var(--ok);
+}
+
+.configured code::before {
+    content: "✓ ";
+}
+
+/* -------------------------------------------------------------- botones */
+
+button {
+    font: inherit;
+}
+
+button.line {
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--vscode-textLink-foreground);
+    cursor: pointer;
+}
+
+button.line:hover {
+    text-decoration: underline;
+}
+
+button.primary {
+    min-height: 26px;
+    padding: 0 14px;
+    border: 1px solid var(--vscode-button-border, transparent);
+    border-radius: 2px;
+    background: var(--vscode-button-background);
+    color: var(--vscode-button-foreground);
+    cursor: pointer;
+}
+
+button.primary:hover {
+    background: var(--vscode-button-hoverBackground);
+}
+
+button.primary:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+:is(button, input, textarea):focus-visible {
+    outline: 1px solid var(--accent);
+    outline-offset: 1px;
+}
+
+/* ------------------------------------------------------------------- pie */
+
+.footer {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    padding: 10px 22px;
+    border-top: 1px solid var(--hairline);
+    background: var(--vscode-sideBar-background, var(--vscode-editor-background));
+}
+
+.summary {
+    font-size: 12px;
+    color: var(--muted);
+}
+
+#status {
+    margin-left: auto;
+    font-size: 12px;
+    color: var(--muted);
+}
+
+#status.error {
+    color: var(--vscode-errorForeground);
+}
+
+/* "PRODUCCION queda como esta en el JCL", con el punto de su color. */
+.keep {
+    font-size: 12px;
+    color: var(--muted);
+    white-space: nowrap;
+}
+
+@media (max-width: 620px) {
+    body {
+        padding-left: 14px;
+        padding-right: 14px;
+    }
+
+    .c-item {
+        white-space: normal;
+    }
+}
+
+/* Si las listas ensanchan la tabla, el contenido se desplaza de costado. */
+#content {
+    overflow-x: auto;
+}

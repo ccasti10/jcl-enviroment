@@ -25,7 +25,10 @@ El JCL es sensible a la posicion, y hay partes del archivo que no se pueden toca
 - **Los comentarios quedan intactos.** Cualquier línea que empiece con `//*` no se
   modifica jamás, aunque contenga un dataset que coincida con una regla.
 - **Los datos en línea quedan intactos.** Todo lo que va entre un `//SYSIN DD *` y
-  el `/*` de la columna 1 es data de entrada, no código, y no se altera.
+  el `/*` de la columna 1 es data de entrada, no código, y no se altera. La única
+  excepción son los datasets que nombran los comandos de IDCAMS (`DELETE`,
+  `ALTER`, `DEFINE ... NAME(...)`) y el `DELETE` o `LIB(...)` de TSO en `SYSTSIN`,
+  porque también cambian de un ambiente a otro.
 - **Las columnas se preservan.** Las sustituciones no agregan ni quitan espacios que
   descoloquen el resto de la línea.
 
@@ -153,6 +156,14 @@ Para lo que no es un dataset.
 }
 ```
 
+### Probar las reglas
+
+Al pie del panel de configuración está el **probador**: escribe un dataset
+(`PXPL.BATCH.LOADLIB`) o pega líneas de JCL (un `JOBLIB`, un paso con su
+`SYSIN`) y verás al instante en qué se convierte en cada ambiente, qué regla lo
+cambió y qué prefijos faltan configurar. Usa las reglas que tienes en pantalla,
+aunque todavía no las hayas guardado.
+
 ### Donde se busca la configuracion
 
 Por defecto, el primer `jcl-environments.json` que aparezca en el workspace. Se
@@ -160,9 +171,52 @@ puede fijar una ruta con el ajuste `jclSwitcher.configFilePath`, absoluta o rela
 a la primera carpeta del workspace. El archivo se vigila: al guardarlo, la extension
 recarga las reglas sin reiniciar nada.
 
+### Analizar un JCL
+
+`JCL Switcher: Analizar JCL` (paleta o clic derecho en el editor) revisa el JCL
+abierto y junta en un panel todo lo que depende del ambiente y todavía no tiene
+regla:
+
+- **Librerías (`JOBLIB` / `STEPLIB`) sin plantilla**: se cambian como bloque
+  entero, porque cada ambiente puede tener otras librerías u otra cantidad. El
+  panel sugiere la lista de cada ambiente (un dataset por línea, editable) y la
+  guarda como librería. Sus datasets no se ofrecen además como prefijos sueltos.
+  Un `STEPLIB` que cambia de un paso a otro no se ofrece: una plantilla se aplica
+  a todos los bloques con ese nombre.
+- **Prefijos sin configurar**, con su valor en cada ambiente ya sugerido, o la
+  opción de ignorarlos si no se parecen a ninguna regla (librerías del sistema).
+- **Datasets que cambian por dentro**: los que llevan en el medio un valor de
+  ambiente, como el `DB2P` de `DB2.DB2P.RUNLIB.LOAD` cuando `SYSTEM` vale `DB2P`
+  en producción. Se guardan como dataset completo.
+- **Parámetros sin regla** (`MSGCLASS`, `PLAN`, `SYSTEM`...). Vienen sin marcar:
+  la extensión no puede saber si en tu instalación cambian entre ambientes.
+
+Marcas lo que quieres, corriges los valores si hace falta y guardas todo de una
+vez. Los números de línea llevan al lugar del JCL.
+
 ### Prefijos que no detecta
-Los prefijos que no coincidan con ninguna regla no se tocan y se informan al
-terminar, para que ninguno pase inadvertido.
+
+Los prefijos que no coinciden con ninguna regla no se tocan, y al cambiar de
+ambiente se avisan con un botón **Analizar JCL**. Al abrir un JCL no se marca
+nada: las marcas aparecen solo al analizarlo (**subrayado** en el JCL y en el
+panel **Problemas**), se actualizan mientras editas y desaparecen al cerrar el
+panel de análisis.
+
+Sobre un prefijo marcado, la bombilla o el **clic derecho** ofrecen:
+
+- **Agregar prefijo a la configuración**: pide su valor en cada ambiente, uno por
+  uno, ya sugerido según tus reglas (si `PCRE` pasa a `DCRE`, sugiere que `PXPL`
+  pase a `DXPL`). Enter acepta y Esc cancela. Si el valor ya está en otra regla,
+  pregunta si sobrescribir.
+- **Ignorar siempre este prefijo**: para librerías que son iguales en todos los
+  ambientes, como `SYS1` o `DB2`. Se guardan en `ignoredPrefixes` y se pueden
+  quitar desde el panel, pestaña Prefijos.
+
+```json
+{
+  "ignoredPrefixes": ["SYS1", "DB2"]
+}
+```
 
 
 ## Licencia
