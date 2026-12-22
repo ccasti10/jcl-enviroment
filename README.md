@@ -1,26 +1,27 @@
 # JCL Environment Switcher
 
-Extensión de VS Code para cambiar las referencias para los distintos ambientes de trabajoDESARROLLO, TEST,
-PRODUCCIONdentro de un JCL de mainframe, sin buscar y reemplazar a mano.
+Extensión de VS Code para cambiar las referencias para los distintos ambientes de
+trabajo —DESARROLLO, TEST, PRODUCCION— dentro de un JCL de mainframe, sin buscar y
+reemplazar a mano.
 
 Abre un JCL, elige el ambiente destino y la extensión reescribe los `DSN=`, los
-bloques `JOBLIB`/`STEPLIB` y los parámetros como `CLASS=` entre otros, respetando las columnas
-y sin tocar nada que no corresponda.
+bloques `JOBLIB`/`STEPLIB` y los parámetros como `CLASS=` entre otros, respetando
+las columnas y sin tocar nada que no corresponda.
 
-## Evitar Errores involuntarios
+## Evitar errores involuntarios
 
-Pasar un JCL de Produccion a desarrollo o viceversa es cambiar decenas de nombres de datasets
-siguiendo convenciones de cada ambiente define a su manera. Hacerlo a mano es
-lento y se presta a errores silenciosos: un prefijo que queda mal escrito ambientado apuntando a otro ambiente en
-produccion provoca errores.
+Pasar un JCL de Producción a desarrollo o viceversa es cambiar decenas de nombres
+de datasets siguiendo convenciones que cada ambiente define a su manera. Hacerlo a
+mano es lento y se presta a errores silenciosos: un prefijo que queda mal escrito
+o mal ambientado apunta a otro ambiente y provoca errores en producción.
 
-Esta extension no trae ninguna regla escrita en el codigo. Todas las convenciones
-de prefijos, nombres completos, librerias, parametros salen de un archivo de
-configuracion que cada equipo escribe segun sus propias normas.
+Esta extensión no trae ninguna regla escrita en el código. Todas las convenciones
+de prefijos, nombres completos, librerías, parámetros salen de un archivo de
+configuración que cada equipo escribe según sus propias normas.
 
 ## Reglas que nunca se rompen
 
-El JCL es sensible a la posicion, y hay partes del archivo que no se pueden tocar:
+El JCL es sensible a la posición, y hay partes del archivo que no se pueden tocar:
 
 - **Los comentarios quedan intactos.** Cualquier línea que empiece con `//*` no se
   modifica jamás, aunque contenga un dataset que coincida con una regla.
@@ -29,16 +30,16 @@ El JCL es sensible a la posicion, y hay partes del archivo que no se pueden toca
   excepción son los datasets que nombran los comandos de IDCAMS (`DELETE`,
   `ALTER`, `DEFINE ... NAME(...)`) y el `DELETE` o `LIB(...)` de TSO en `SYSTSIN`,
   porque también cambian de un ambiente a otro.
-- **Las columnas se preservan.** Las sustituciones no agregan ni quitan espacios que
-  descoloquen el resto de la línea.
+- **Las columnas se preservan.** Las sustituciones no agregan ni quitan espacios
+  que descoloquen el resto de la línea.
 
-Estas protecciones viven en un solo lugar (`core/jclParser.ts`), asi que el
-detector y el motor de reemplazo no pueden saltarselas por accidente.
+Estas protecciones viven en un solo lugar (`core/jclParser.ts`), así que el
+detector y el motor de reemplazo no pueden saltárselas por accidente.
 
 ## Uso
 
-La barra de estado, abajo a la derecha, muestra el ambiente detectado en el archivo
-abierto:
+La barra de estado, abajo a la derecha, muestra el ambiente detectado en el
+archivo abierto:
 
 ```
 $(server-environment) JCL: PRODUCCION
@@ -46,35 +47,38 @@ $(server-environment) JCL: PRODUCCION
 
 Al hacer clic se elige el ambiente destino. Si el archivo mezcla señales de varios
 ambientes, la barra muestra `JCL: Mixto` y no deja cambiar nada hasta que se
-resuelva la ambiguedad a mano: es preferible detenerse a reescribir mal.
+resuelva la ambigüedad a mano: es preferible detenerse antes que reescribir mal.
 
 Comandos disponibles en la paleta (`Ctrl+Shift+P` / `Cmd+Shift+P`):
 
-| Comando | Para que sirve |
+| Comando | Para qué sirve |
 |---|---|
 | `JCL Switcher: Cambiar a...` | Aplica un ambiente al archivo abierto |
 | `JCL Switcher: Marcar ambiente actual como...` | Fuerza la detección cuando es ambigua |
 | `JCL Switcher: Restaurar JCL original` | Deshace los cambios de la extensión |
 | `JCL Switcher: Configurar Ambientes (Visual)` | Abre el panel de configuración |
 | `JCL Switcher: Editar Configuración (JSON)` | Abre el archivo de configuración |
+| `JCL Switcher: Analizar JCL (prefijos, datasets y parámetros sin configurar)` | Junta en un panel lo que falta configurar |
+| `JCL Switcher: Agregar prefijo a la configuración…` | Agrega un prefijo subrayado a las reglas |
+| `JCL Switcher: Ignorar siempre este prefijo` | Marca un prefijo igual en todos los ambientes |
 
 ### Si algo sale mal
 
-`Restaurar JCL original` funciona en dos capas: primero intenta deshacer la edicion
-y verifica que el texto haya quedado igual al original; si eso no alcanzapor
-ejemplo, porque el archivo ya se cerro recurre a un respaldo `.jcl.bak` que se
-escribe antes del primer cambio. Si el respaldo no se puede crear, la extension no
-toca el archivo.
+`Restaurar JCL original` funciona en dos capas: primero intenta deshacer la
+edición y verifica que el texto haya quedado igual al original; si eso no alcanza
+—por ejemplo, porque el archivo ya se cerró— recurre a un respaldo `.jcl.bak` que
+se escribe antes del primer cambio. Si el respaldo no se puede crear, la extensión
+no toca el archivo.
 
-## Configuracion
+## Configuración
 
 Las reglas se guardan en un archivo `jcl-environments.json` en el workspace. Se
 puede editar de dos formas: con el panel visual (`JCL Switcher: Configurar
-Ambientes`) o a mano, con autocompletado y validacion provistos por el esquema
+Ambientes`) o a mano, con autocompletado y validación provistos por el esquema
 incluido.
 
 Los ambientes no son una lista fija: sus nombres salen de las claves que uses en la
-configuracion. Si tu instalacion tiene `CERT` o `PREPROD`, alcanza con nombrarlos.
+configuración. Si tu instalación tiene `CERT` o `PREPROD`, alcanza con nombrarlos.
 
 ### Prefijos
 
@@ -99,8 +103,8 @@ Reemplaza el primer segmento del nombre del dataset.
 
 ### Datasets completos
 
-Para los casos en que el nombre cambia entero, no solo el prefijo. Tienen prioridad
-sobre los prefijos.
+Para los casos en que el nombre cambia entero, no solo el prefijo. Tienen
+prioridad sobre los prefijos.
 
 ```json
 {
@@ -116,11 +120,12 @@ sobre los prefijos.
 }
 ```
 
-### Librerias
+### Librerías
 
-Las concatenaciones de `JOBLIB` o `STEPLIB`. En el panel visual solo se escriben los
-nombres de los datasets, uno por línea, y las líneas `DD` se arman con el formato y
-las columnas correctas. Cada ambiente puede tener una cantidad distinta de librerías.
+Las concatenaciones de `JOBLIB` o `STEPLIB`. En el panel visual solo se escriben
+los nombres de los datasets, uno por línea, y las líneas `DD` se arman con el
+formato y las columnas correctas. Cada ambiente puede tener una cantidad distinta
+de librerías.
 
 ```json
 {
@@ -138,10 +143,10 @@ las columnas correctas. Cada ambiente puede tener una cantidad distinta de libre
 }
 ```
 
-Un bloque que no siga ese formato `DISP`,
-la pestaña **Bloques**, linea por linea, y se copia tal cual.
+Un bloque que no siga ese formato `DISP=SHR` se edita en la pestaña **Bloques**,
+línea por línea, y se copia tal cual.
 
-### Parametros
+### Parámetros
 
 Para lo que no es un dataset.
 
@@ -159,16 +164,17 @@ Para lo que no es un dataset.
 ### Probar las reglas
 
 Al pie del panel de configuración está el **probador**: escribe un dataset
-(`PXPL.BATCH.LOADLIB`) o pega líneas de JCL (un `JOBLIB`, un paso con su
-`SYSIN`) y verás al instante en qué se convierte en cada ambiente, qué regla lo
-cambió y qué prefijos faltan configurar. Usa las reglas que tienes en pantalla,
-aunque todavía no las hayas guardado.
+(`PXPL.BATCH.LOADLIB`) o pega líneas de JCL (un `JOBLIB`, un paso con su `SYSIN`)
+y verás al instante en qué se convierte en cada ambiente, qué regla lo cambió y
+qué prefijos faltan configurar. Usa las reglas que tienes en pantalla, aunque
+todavía no las hayas guardado.
 
-### Donde se busca la configuracion
+### Dónde se busca la configuración
 
-Por defecto, el primer `jcl-environments.json` que aparezca en el workspace. Se
-puede fijar una ruta con el ajuste `jclSwitcher.configFilePath`, absoluta o relativa
-a la primera carpeta del workspace. El archivo se vigila: al guardarlo, la extension
+Por defecto, si hay varios `jcl-environments.json` en el workspace, se usa el más
+cercano a la raíz; se descartan las carpetas ocultas y `node_modules`. Se puede
+fijar una ruta con el ajuste `jclSwitcher.configFilePath`, absoluta o relativa a
+la primera carpeta del workspace. El archivo se vigila: al guardarlo, la extensión
 recarga las reglas sin reiniciar nada.
 
 ### Analizar un JCL
@@ -217,7 +223,6 @@ Sobre un prefijo marcado, la bombilla o el **clic derecho** ofrecen:
   "ignoredPrefixes": ["SYS1", "DB2"]
 }
 ```
-
 
 ## Licencia
 
