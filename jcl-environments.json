@@ -1,0 +1,83 @@
+{
+  "parameterRules": [
+    {
+      "parameter": "CLASS",
+      "values": {
+        "DESARROLLO": "D",
+        "TEST": "D",
+        "PRODUCCION": "A"
+      }
+    },
+    {
+      "parameter": "SYSTEM",
+      "values": {
+        "DESARROLLO": "DB2D",
+        "TEST": "DB2T",
+        "PRODUCCION": "DB2P"
+      }
+    },
+    {
+      "parameter": "PLAN",
+      "values": {
+        "DESARROLLO": "PDISI",
+        "TEST": "PTISI",
+        "PRODUCCION": "PPISI"
+      }
+    }
+  ],
+  "completeDatasetRules": [
+    {
+      "name": "FTP SYSIN",
+      "environments": {
+        "PRODUCCION": "EXPL.SYSIN.FTP",
+        "TEST": "TEST.SYSIN.FTP",
+        "DESARROLLO": "DESA.SYSIN.FTP"
+      }
+    },
+    {
+      "name": "BATCH LOADLIB",
+      "environments": {
+        "PRODUCCION": "PXPL.BATCH.LOADLIB",
+        "TEST": "TEST.BATCH.LOADLIB",
+        "DESARROLLO": "DCRE.BATCH.LOADLIB"
+      }
+    }
+  ],
+  "prefixMappings": [
+    {
+      "sourcePrefix": "PCRE",
+      "environmentTargets": {
+        "PRODUCCION": "PCRE",
+        "TEST": "TCRE",
+        "DESARROLLO": "DCRE"
+      }
+    }
+  ],
+  "blockTemplates": {
+    "JOBLIB": {
+      "PRODUCCION": [
+        "//JOBLIB   DD  DSN=DB2.SDSNEXIT,DISP=SHR",
+        "//         DD  DSN=DB2.SDSNLOAD,DISP=SHR",
+        "//         DD  DSN=DB2.DB2P.RUNLIB.LOAD,DISP=SHR",
+        "//         DD  DSN=PXPL.BATCH.LOADLIB,DISP=SHR",
+        "//         DD  DSN=PXPL.INGESIST.LOADLIB,DISP=SHR"
+      ],
+      "TEST": [
+        "//JOBLIB   DD  DSN=DB2.DB2T.SDSNEXIT,DISP=SHR",
+        "//         DD  DSN=DB2.DB2T.SDSNLOAD,DISP=SHR",
+        "//         DD  DSN=DB2.DB2T.RUNLIB.LOAD,DISP=SHR",
+        "//         DD  DSN=TEST.BATCH.LOADLIB,DISP=SHR",
+        "//         DD  DSN=TXPL.INGESIST.LOADLIB,DISP=SHR"
+      ],
+      "DESARROLLO": [
+        "//JOBLIB   DD  DSN=DESA.RUTINAS.LOADLIB,DISP=SHR",
+        "//         DD  DSN=DB2.DB2D.SDSNEXIT,DISP=SHR",
+        "//         DD  DSN=DB2.DB2D.SDSNLOAD,DISP=SHR",
+        "//         DD  DSN=DB2.DB2D.RUNLIB.LOAD,DISP=SHR",
+        "//         DD  DSN=DCRE.BATCH.LOADLIB,DISP=SHR",
+        "//         DD  DSN=TXPL.BATCH.LOADLIB,DISP=SHR",
+        "//         DD  DSN=TXPL.INGESIST.LOADLIB,DISP=SHR"
+      ]
+    }
+  }
+}
