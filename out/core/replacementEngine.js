@@ -79,7 +79,7 @@ class ReplacementEngine {
             unknownPrefixes: new Set(),
             warnings: new Set(),
             usedRules: new Set(),
-            idcamsData: this.findIdcamsData(parsed),
+            controlData: this.findControlData(parsed),
             scanner: new controlStatementScanner_1.ControlStatementScanner(),
             ignoredPrefixes: new Set((Array.isArray(this.config.ignoredPrefixes) ? this.config.ignoredPrefixes : [])
                 .map(prefix => this.normalize(prefix))
@@ -183,16 +183,18 @@ class ReplacementEngine {
         if (line.fromTemplate) {
             return line.rawText;
         }
-        // Cada bloque de data en línea arranca sin comandos pendientes.
+        // Cada bloque de data en línea arranca sin comandos pendientes, y con
+        // los verbos que nombran datasets del programa del paso.
         if (line.type === types_1.JclLineType.InlineDataStart) {
-            ctx.scanner = new controlStatementScanner_1.ControlStatementScanner();
+            ctx.scanner = new controlStatementScanner_1.ControlStatementScanner(line.execProgram === 'FTP' ? controlStatementScanner_1.FTP_VERBS : controlStatementScanner_1.CONTROL_VERBS);
         }
-        // Excepción acotada a la Regla 2: los datasets de control de IDCAMS
-        // (DELETE, ALTER, DEFINE ... NAME(...)) también deben migrar de ambiente,
-        // aunque vivan dentro de un SYSIN DD *. El resto de la data en línea
-        // sigue intocable.
-        if (line.type === types_1.JclLineType.InlineData && ctx.idcamsData.has(line)) {
-            return this.replaceIdcamsDatasets(line.rawText, targetEnvironment, completeDatasetIndex, ctx);
+        // Excepción acotada a la Regla 2: los datasets que nombran los comandos
+        // de control de IDCAMS (DELETE, ALTER, DEFINE ... NAME(...)) y los de
+        // FTP (PUT, GET) también deben migrar de ambiente, aunque vivan dentro
+        // de un SYSIN DD * o un INPUT DD *. El resto de la data en línea sigue
+        // intocable.
+        if (line.type === types_1.JclLineType.InlineData && ctx.controlData.has(line)) {
+            return this.replaceControlDatasets(line.rawText, targetEnvironment, completeDatasetIndex, ctx, ctx.controlData.get(line));
         }
         // Misma excepción para el LIB('dataset') del procesador de comandos DSN,
         // que siempre llega por SYSTSIN.
@@ -231,12 +233,13 @@ class ReplacementEngine {
         });
     }
     /**
-     * Marca la data en línea que son comandos IDCAMS: la de un step PGM=IDCAMS,
-     * o el SYSIN de un step que llama a un PROC cuando todos sus comandos son de
-     * IDCAMS (el PGM= queda dentro del PROC y no se ve desde el JCL).
+     * Marca la data en línea que son comandos de control. IDCAMS: la de un step
+     * PGM=IDCAMS, o el SYSIN de un step que llama a un PROC cuando todos sus
+     * comandos son de IDCAMS (el PGM= queda dentro del PROC y no se ve desde el
+     * JCL). FTP: la de un step PGM=FTP.
      */
-    findIdcamsData(parsed) {
-        const idcamsData = new Set();
+    findControlData(parsed) {
+        const controlData = new Map();
         for (let i = 0; i < parsed.length; i++) {
             const start = parsed[i];
             if (start.type !== types_1.JclLineType.InlineDataStart) {
@@ -251,11 +254,16 @@ class ReplacementEngine {
                     start.execProcedure !== undefined &&
                     start.inlineDataDd === 'SYSIN' &&
                     (0, controlStatementScanner_1.looksLikeIdcams)(block.map(line => line.rawText)));
-            if (isIdcams) {
-                block.forEach(line => idcamsData.add(line));
+            const kind = isIdcams
+                ? 'idcams'
+                : start.execProgram === 'FTP'
+                    ? 'ftp'
+                    : undefined;
+            if (kind !== undefined) {
+                block.forEach(line => controlData.set(line, kind));
             }
         }
-        return idcamsData;
+        return controlData;
     }
     /**
      * Sustituye los datasets que nombran DELETE y ALTER (los ubica el scanner,
@@ -277,12 +285,15 @@ class ReplacementEngine {
         return text;
     }
     /**
-     * Sustituye datasets de control IDCAMS (DELETE, ALTER, DEFINE ... NAME(...))
-     * dentro de un bloque SYSIN DD * de IDCAMS. A diferencia de DSN=, estos
-     * nombres de dataset van sin keyword.
+     * Sustituye los datasets que nombran los comandos de control de un bloque de
+     * data en línea: DELETE/ALTER en IDCAMS, PUT/GET en FTP. En IDCAMS además
+     * entran los NAME(...)/RELATE(...)/PATHENTRY(...)/NEWNAME(...).
      */
-    replaceIdcamsDatasets(line, targetEnvironment, completeDatasetIndex, ctx) {
+    replaceControlDatasets(line, targetEnvironment, completeDatasetIndex, ctx, kind) {
         let text = this.replaceSpans(line, ctx.scanner.scanLine(line), targetEnvironment, completeDatasetIndex, ctx);
+        if (kind !== 'idcams') {
+            return text;
+        }
         text = text.replace(IDCAMS_NAME_REGEX, (match, keyword, opening, dataset, offset) => {
             const newDataset = this.resolveDataset(dataset, targetEnvironment, completeDatasetIndex, ctx, offset + keyword.length + opening.length);
             if (newDataset === undefined) {

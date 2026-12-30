@@ -411,5 +411,54 @@ describe('ReplacementEngine', () => {
             assert_1.default.ok(texto.includes('DELETE DESA.A.B /* BORRA PROD.TAMPOCO */'), texto);
         });
     });
+    describe('bloques de data en linea de FTP', () => {
+        const convertir = (lineas) => new replacementEngine_1.ReplacementEngine(config).applyEnvironmentToText(lineas.join('\n'), 'DESARROLLO').text;
+        const ftp = (lineas) => [
+            '//STEP0118  EXEC PGM=FTP,PARM=\'(EXIT',
+            '//SYSPRINT  DD SYSOUT=*',
+            '//INPUT     DD *',
+            ...lineas,
+            '/*'
+        ];
+        it('debe convertir el dataset de un PUT', () => {
+            const texto = convertir(ftp(["  PUT 'PROD.A.B' REMOTO.TXT"]));
+            assert_1.default.ok(texto.includes("PUT 'DESA.A.B' REMOTO.TXT"), texto);
+        });
+        it('debe convertir el dataset de un GET', () => {
+            const texto = convertir(ftp(["  GET 'PROD.A.B' LOCAL.TXT"]));
+            assert_1.default.ok(texto.includes("GET 'DESA.A.B' LOCAL.TXT"), texto);
+        });
+        it('debe convertir el dataset cuando el comando continua en otra linea', () => {
+            const texto = convertir(ftp([
+                "  PUT 'PROD.A.B' -",
+                '      REMOTO.TXT'
+            ]));
+            assert_1.default.ok(texto.includes("PUT 'DESA.A.B' -"), texto);
+            assert_1.default.ok(texto.includes('      REMOTO.TXT'), texto);
+        });
+        it('no debe tomar el nombre remoto como dataset', () => {
+            const texto = convertir(ftp(["  PUT 'PROD.A.B' PROD.REMOTO.TXT"]));
+            assert_1.default.ok(texto.includes("PUT 'DESA.A.B' PROD.REMOTO.TXT"), texto);
+        });
+        it('no debe tocar el CD ni lo que esta en un comentario', () => {
+            const texto = convertir(ftp([
+                '  CD /TARJCRED/FTP/PROD/CASTI',
+                "  PUT 'PROD.A.B' REMOTO.TXT /* PROD.TAMPON */",
+                '  /* PUT PROD.NO.TOCAR X */'
+            ]));
+            assert_1.default.ok(texto.includes('CD /TARJCRED/FTP/PROD/CASTI'), texto);
+            assert_1.default.ok(texto.includes("PUT 'DESA.A.B' REMOTO.TXT /* PROD.TAMPON */"), texto);
+            assert_1.default.ok(texto.includes('/* PUT PROD.NO.TOCAR X */'), texto);
+        });
+        it('no debe tocar el INPUT DD * de un paso que no es FTP', () => {
+            const texto = convertir([
+                '//STEP0010  EXEC PGM=SORT',
+                '//SYSIN    DD *',
+                "  PUT 'PROD.A.B' REMOTO.TXT",
+                '/*'
+            ]);
+            assert_1.default.ok(texto.includes("PUT 'PROD.A.B' REMOTO.TXT"), texto);
+        });
+    });
 });
 //# sourceMappingURL=replacementEngine.test.js.map

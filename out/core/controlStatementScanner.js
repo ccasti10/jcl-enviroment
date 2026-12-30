@@ -1,25 +1,36 @@
 "use strict";
 /**
- * Ubica los datasets que nombra un DELETE o un ALTER dentro de los comandos de
- * IDCAMS (SYSIN) o de TSO (SYSTSIN). Las dos sintaxis son la misma para esto:
+ * Ubica los datasets que nombra un comando de control de IDCAMS (SYSIN), de TSO
+ * (SYSTSIN) o de FTP (INPUT). La sintaxis es la misma en los tres:
  *
  *   DELETE PROD.A.B PURGE            dataset suelto
  *   DELETE 'PROD.A.B'                entre comillas
  *   DELETE (PROD.A.B 'PROD.C.D')     lista
+ *   PUT 'PROD.A.B' REMOTO.TXT        en FTP el dataset es el primer operando
  *   DELETE -                         el dataset sigue en la linea de abajo:
  *          PROD.A.B                  '-' o '+' al final continua el comando
  *   IF LASTCC = 0 THEN DELETE X      el comando puede venir despues de THEN/ELSE/DO
  *
- * Solo el primer operando del verbo es el dataset; lo que viene despues (PURGE,
- * NONVSAM, ...) son opciones. Lo que esta entre /* y *\/ es comentario.
+ * Solo el primer operando del verbo es el dataset; lo que viene despues
+ * (PURGE, NONVSAM, el nombre remoto de un PUT, ...) son opciones. Lo que esta
+ * entre /* y *\/ es comentario.
+ *
+ * Cuales verbos nombran un dataset depende del programa del paso: se pasa por
+ * el constructor, asi que IDCAMS/TSO y FTP no se pisan entre si.
  *
  * El scanner guarda estado entre lineas, asi que se usa una instancia nueva por
  * bloque de data en linea y se le pasan las lineas en orden.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.ControlStatementScanner = void 0;
+exports.ControlStatementScanner = exports.FTP_VERBS = exports.CONTROL_VERBS = void 0;
 exports.looksLikeIdcams = looksLikeIdcams;
-const ENTRY_VERBS = new Set(['DELETE', 'DEL', 'ALTER']);
+/** Los de IDCAMS y TSO. Default del scanner. */
+exports.CONTROL_VERBS = new Set(['DELETE', 'DEL', 'ALTER']);
+/**
+ * Los de FTP. El segundo operando de un PUT o un GET es un nombre remoto, no un
+ * dataset, asi que solo se toma el primero.
+ */
+exports.FTP_VERBS = new Set(['PUT', 'GET', 'DELETE', 'DEL']);
 const COMMAND_INTRODUCERS = new Set(['THEN', 'ELSE', 'DO']);
 const IDCAMS_COMMANDS = new Set([
     'ALTER', 'BLDINDEX', 'BIX', 'CANCEL', 'DEFINE', 'DEF', 'DELETE', 'DEL',
@@ -30,12 +41,17 @@ const DATASET_NAME = /^[A-Za-z0-9@#$][A-Za-z0-9@#$.\-]*/;
 // Un nombre puede llevar pegado su miembro o generacion: PROD.A.B(MIEMBRO).
 const TOKEN_REGEX = /'([^']*)'|([A-Za-z0-9@#$][A-Za-z0-9@#$.\-]*)(\([^()\s]*\))?|\(|\)|\S/g;
 class ControlStatementScanner {
+    verbs;
     pending = 'none';
     continued = false;
     inComment = false;
     previousWord;
+    constructor(verbs = exports.CONTROL_VERBS) {
+        this.verbs = verbs;
+    }
     /**
-     * Devuelve las posiciones de los datasets de DELETE/ALTER en esta linea.
+     * Devuelve las posiciones de los datasets que nombran los verbos en esta
+     * linea.
      */
     scanLine(line) {
         const { tokens, inComment } = tokenize(line, this.inComment);
@@ -51,7 +67,7 @@ class ControlStatementScanner {
         for (const token of body) {
             if (this.pending === 'none') {
                 const canStartCommand = this.previousWord === undefined || COMMAND_INTRODUCERS.has(this.previousWord);
-                if (canStartCommand && token.kind === 'word' && ENTRY_VERBS.has(token.text.toUpperCase())) {
+                if (canStartCommand && token.kind === 'word' && this.verbs.has(token.text.toUpperCase())) {
                     this.pending = 'entry';
                 }
             }
